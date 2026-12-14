@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" href="assets/diskwiz.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="assets/product.css">
+  <!-- wiz:assets -->
+  <link rel="stylesheet" href="./assets/wiz-shell.css">
+  <!-- /wiz:assets -->
+  <!-- wiz:seo -->
+  <title>DiskWiz | Disk Inventory and GPT Image Planner</title>
+  <meta name="description" content="Inspect disk layouts, plan GPT partitions, and write new disk images with DiskWiz on Windows, macOS and Linux.">
+  <link rel="canonical" href="https://batchrouter.github.io/DiskWiz/">
+  <meta name="robots" content="max-image-preview:large">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="DiskWiz">
+  <meta property="og:title" content="DiskWiz | Disk Inventory and GPT Image Planner">
+  <meta property="og:description" content="Inspect disk layouts, plan GPT partitions, and write new disk images with DiskWiz on Windows, macOS and Linux.">
+  <meta property="og:url" content="https://batchrouter.github.io/DiskWiz/">
+  <meta property="og:image" content="https://batchrouter.github.io/DiskWiz/assets/social-card.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="DiskWiz disk inventory and GPT partition planning tools.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="DiskWiz | Disk Inventory and GPT Image Planner">
+  <meta name="twitter:description" content="Inspect disk layouts, plan GPT partitions, and write new disk images with DiskWiz on Windows, macOS and Linux.">
+  <meta name="twitter:image" content="https://batchrouter.github.io/DiskWiz/assets/social-card.png">
+  <meta name="twitter:image:alt" content="DiskWiz disk inventory and GPT partition planning tools.">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "url": "https://batchrouter.github.io/DiskWiz/",
+    "description": "Inspect disk layouts, plan GPT partitions, and write new disk images with DiskWiz on Windows, macOS and Linux.",
+    "publisher": {
+      "@type": "Organization",
+      "name": "BatchRouter",
+      "url": "https://batchrouter.com/"
+    },
+    "name": "DiskWiz",
+    "image": "https://batchrouter.github.io/DiskWiz/assets/social-card.png",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": [
+      "Windows",
+      "macOS",
+      "Linux"
+    ],
+    "offers": {
+      "@type": "Offer",
+      "price": 0
+    }
+  }
+  </script>
+  <!-- /wiz:seo -->
+</head>
+<body data-wiz-product="diskwiz">
+<!-- wiz:header -->
+<header class="wiz-chrome wiz-header" data-wiz-product="diskwiz">
+  <a class="wiz-skip" href="#main">Skip to content</a>
+  <nav class="wiz-frame wiz-nav" aria-label="Main navigation">
+    <a class="wiz-brand" href="./">
+      <img src="./assets/diskwiz.svg" width="32" height="32" alt="">
+      <span>DiskWiz</span>
+    </a>
+    <div class="wiz-nav-links">
+      <a href="https://batchrouter.github.io/StartWiz/#downloads">Wiz tools</a>
+      <a href="https://batchrouter.github.io/DocWiz/diskwiz/">Docs</a>
+      <a href="https://github.com/BatchRouter/DiskWiz">GitHub</a>
+      <a class="wiz-action" href="#install">Install</a>
+    </div>
+  </nav>
+</header>
+<!-- /wiz:header -->
+<main id="main" tabindex="-1">
+  <section class="hero" aria-labelledby="page-title">
+    <div class="frame hero-grid">
+      <div class="hero-copy">
+        <h1 id="page-title">Plan GPT partitions</h1>
+        <p>See how your disks are laid out, stage partition changes, and create a fresh GPT image. Use the desktop editor or the command line on Windows, macOS and Linux.</p>
+        <div class="actions">
+          <a class="button button-primary" href="#install">Install DiskWiz</a>
+          <a class="button" href="#usage">See commands</a>
+        </div>
+      </div>
+      <figure class="terminal" aria-label="Example commands for planning a new GPT disk image">
+        <figcaption>A blank 32 MiB disk image</figcaption>
+        <pre tabindex="0"><code><span class="prompt">$</span> diskwiz plan --image-size 33554432 \
+    --operations operations.json
+
+<span class="prompt">$</span> diskwiz create-image --output demo.img \
+    --image-size 33554432 --operations operations.json</code></pre>
+      </figure>
+    </div>
+  </section>
+  <div class="frame">
+    <section class="section" id="usage" aria-labelledby="usage-title">
+      <h2 id="usage-title">Inspect a disk or create a test image</h2>
+      <div class="example-grid">
+        <article class="example">
+          <h3>Read-only disk inventory</h3>
+          <p>List the disks your operating system exposes. Use the JSON report in scripts.</p>
+          <pre tabindex="0"><code>diskwiz list
+diskwiz list --json</code></pre>
+        </article>
+        <article class="example">
+          <h3>Plan a partition</h3>
+          <p>Save this plan as <code>operations.json</code> to place an 8 MiB data partition at the 1 MiB boundary.</p>
+          <pre tabindex="0"><code>[
+  {
+    &quot;kind&quot;: &quot;create&quot;,
+    &quot;start_bytes&quot;: 1048576,
+    &quot;size_bytes&quot;: 8388608,
+    &quot;name&quot;: &quot;Data&quot;
+  }
+]</code></pre>
+        </article>
+        <article class="example">
+          <h3>Write a new image</h3>
+          <p>Preview the plan with the command above, then write the partition table into a new image file.</p>
+          <pre tabindex="0"><code>diskwiz create-image --output demo.img --image-size 33554432 --operations operations.json</code></pre>
+        </article>
+      </div>
+      <p><a href="https://batchrouter.github.io/DocWiz/diskwiz/">DiskWiz command reference</a></p>
+    </section>
+    <section class="section" aria-labelledby="feature-title">
+      <h2 id="feature-title">From disk layout to GPT image</h2>
+      <div class="feature-grid">
+        <article class="feature">
+          <h3>See the layout</h3>
+          <p>Pick a detected disk to see its partition boundaries in the desktop app.</p>
+        </article>
+        <article class="feature">
+          <h3>Stage changes</h3>
+          <p>Queue partition create, delete, or resize operations, undo edits, and export a plan as JSON.</p>
+        </article>
+        <article class="feature">
+          <h3>Create a test image</h3>
+          <p>Write a new GPT image file. Physical disks are read-only and existing files are preserved.</p>
+        </article>
+      </div>
+    </section>
+    <section class="section" id="install" aria-labelledby="install-title">
+      <h2 id="install-title">Install DiskWiz</h2>
+      <p>DiskWiz v0.1.0 provides portable builds for Windows, macOS and Linux. The installers verify the release archive against the SHA-256 manifest.</p>
+      <div class="install-grid">
+        <article class="install-card">
+          <h3>Windows x64</h3>
+          <p>Run in 64-bit PowerShell.</p>
+          <pre tabindex="0"><code>Invoke-WebRequest "https://github.com/BatchRouter/DiskWiz/releases/download/v0.1.0/install.ps1" -OutFile install.ps1
+./install.ps1 v0.1.0</code></pre>
+        </article>
+        <article class="install-card">
+          <h3>macOS and Linux</h3>
+          <p>Run in a POSIX shell with curl. macOS supports Intel and Apple Silicon. Linux packages target x86-64 with glibc.</p>
+          <pre tabindex="0"><code>curl -fLO https://github.com/BatchRouter/DiskWiz/releases/download/v0.1.0/install.sh
+sh ./install.sh v0.1.0</code></pre>
+        </article>
+      </div>
+      <p>Add <code>%LOCALAPPDATA%\DiskWiz</code> on Windows or <code>${XDG_BIN_HOME:-$HOME/.local/bin}</code> on macOS and Linux to your <code>PATH</code> to use <code>diskwiz</code> by name. Run <code>diskwiz --version</code> after installing. The macOS installer places the app in <code>~/Applications</code>.</p>
+      <h3 class="notes">Portable archives</h3>
+      <ul class="downloads" role="list">
+        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.1.0/diskwiz-0.1.0-x86_64-pc-windows-msvc.zip">Windows x64 ZIP</a></li>
+        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.1.0/diskwiz-0.1.0-x86_64-unknown-linux-gnu.tar.gz">Linux x64 tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.1.0/diskwiz-0.1.0-aarch64-apple-darwin.tar.gz">macOS Apple Silicon tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.1.0/diskwiz-0.1.0-x86_64-apple-darwin.tar.gz">macOS Intel tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.1.0/SHA256SUMS">SHA256SUMS</a></li>
+      </ul>
+      <p>Open the Mac app bundle in Finder or run the Windows or Linux executable. To make changes, <a href="https://github.com/BatchRouter/DiskWiz#build-from-source">build DiskWiz from source</a>.</p>
+    </section>
+    <section class="section" id="benchmarks" aria-labelledby="benchmarks-title">
+      <h2 id="benchmarks-title">Reproduce the example</h2>
+      <p>The sample plan represents an 8 MiB partition inside a 32 MiB disposable image. Starting at 1 MiB leaves room for GPT metadata and aligns the partition.</p>
+      <p>The verified output is a 33,554,432-byte file with a GPT signature. Formatting or mounting the new partition is a separate step.</p>
+      <p class="notes"><a href="https://batchrouter.github.io/DocWiz/diskwiz/">DiskWiz documentation</a> <a href="https://github.com/BatchRouter/DiskWiz#research-and-benchmarks">Source verification</a></p>
+    </section>
+  </div>
+</main>
+<!-- wiz:footer -->
+<footer class="wiz-chrome wiz-footer" data-wiz-product="diskwiz">
+  <div class="wiz-frame wiz-footer-inner">
+    <div class="wiz-footer-identity">
+      <a class="wiz-footer-home" href="https://batchrouter.github.io/StartWiz/#downloads">Wiz tools</a>
+      <p>Made by <a href="https://batchrouter.com">BatchRouter</a></p>
+    </div>
+    <div class="wiz-footer-nav">
+      <nav aria-label="Wiz projects">
+        <ul class="wiz-footer-list" role="list">
+          <li><a href="https://batchrouter.github.io/StartWiz/">StartWiz</a></li>
+          <li><a href="https://batchrouter.github.io/SpaceWiz/">SpaceWiz</a></li>
+          <li><a href="https://batchrouter.github.io/SearchWiz/">SearchWiz</a></li>
+          <li><a href="https://batchrouter.github.io/CopyWiz/">CopyWiz</a></li>
+          <li><a href="https://batchrouter.github.io/ZipWiz/">ZipWiz</a></li>
+          <li><a href="https://batchrouter.github.io/McpWiz/">McpWiz</a></li>
+          <li><a href="https://batchrouter.github.io/CoreWiz/">CoreWiz</a></li>
+          <li><a href="https://batchrouter.github.io/DiskWiz/" aria-current="page">DiskWiz</a></li>
+          <li><a href="https://batchrouter.github.io/ApiWiz/">ApiWiz</a></li>
+          <li><a href="https://batchrouter.github.io/GrepWiz/">GrepWiz</a></li>
+          <li><a href="https://batchrouter.github.io/HashWiz/">HashWiz</a></li>
+          <li><a href="https://batchrouter.github.io/WatchWiz/">WatchWiz</a></li>
+          <li><a href="https://batchrouter.github.io/BenchWiz/">BenchWiz</a></li>
+          <li><a href="https://batchrouter.github.io/DocWiz/">DocWiz</a></li>
+        </ul>
+      </nav>
+      <nav class="wiz-project-links" aria-label="Project links">
+        <ul class="wiz-footer-list" role="list">
+          <li><a href="https://github.com/BatchRouter/DiskWiz">Source</a></li>
+          <li><a href="https://github.com/BatchRouter/DiskWiz/issues">Report an issue</a></li>
+          <li><a href="https://github.com/BatchRouter/DiskWiz/blob/main/LICENSE">License</a></li>
+          <li><a href="./sitemap.xml">Sitemap</a></li>
+        </ul>
+      </nav>
+    </div>
+  </div>
+</footer>
+<!-- /wiz:footer -->
+</body>
+</html>

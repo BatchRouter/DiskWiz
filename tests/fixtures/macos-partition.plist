@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>DeviceIdentifier</key><string>disk3s1</string>
+  <key>ParentWholeDisk</key><string>disk3</string>
+  <key>PartitionMapPartitionOffset</key><integer>524312576</integer>
+  <key>TotalSize</key><integer>134217728</integer>
+  <key>Content</key><string>Apple_APFS</string>
+  <key>MountPoint</key><string></string>
+  <key>WritableMedia</key><true/>
+</dict>
+</plist>

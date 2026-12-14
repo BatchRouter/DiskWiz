@@ -1,0 +1,17 @@
+{
+  "disks": [{
+    "id": "disk-99", "name": "Synthetic disk", "size_bytes": 9007199254740992,
+    "logical_sector_size": 4096, "table": "gpt", "read_only": false,
+    "partitions": [
+      {
+        "id": "disk-99-partition-2", "name": "Synthetic Data", "start_bytes": 1099511627776,
+        "size_bytes": 4194304, "filesystem": "NTFS", "mount_points": ["Z:\\"], "protected": false
+      },
+      {
+        "id": "disk-99-partition-1", "name": "EFI", "start_bytes": 1048576,
+        "size_bytes": 1048576, "filesystem": "FAT32", "mount_points": [], "protected": true
+      }
+    ]
+  }],
+  "warnings": []
+}
