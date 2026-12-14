@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=DiskWiz
+Comment=Inspect storage and plan partitions in disk images
+Exec=diskwiz
+Terminal=false
+Categories=System;Utility;
