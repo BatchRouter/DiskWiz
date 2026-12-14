@@ -1,0 +1,27 @@
+{
+  "blockdevices": [
+    {
+      "name": "/dev/synth0", "type": "disk", "size": 33554432, "start": null, "log-sec": 4096,
+      "model": "Synthetic disk", "pttype": "gpt", "parttype": null, "partlabel": null,
+      "fstype": null, "mountpoints": [null], "ro": false,
+      "children": [
+        {
+          "name": "/dev/synth0p1", "type": "part", "size": 1048576, "start": "2048",
+          "log-sec": 4096, "pttype": "gpt", "parttype": "c12a7328-f81f-11d2-ba4b-00a0c93ec93b",
+          "partlabel": "EFI", "fstype": "vfat", "mountpoints": [null], "ro": false
+        },
+        {
+          "name": "/dev/synth0p2", "type": "part", "size": 4194304, "start": 4096,
+          "log-sec": 4096, "pttype": "gpt", "parttype": "0fc63daf-8483-4772-8e79-3d69d8477de4",
+          "partlabel": "Data", "fstype": "ext4", "mountpoints": [null], "ro": false
+        },
+        {
+          "name": "/dev/synth0p3", "type": "part", "size": 4194304, "start": 16384,
+          "log-sec": 4096, "pttype": "gpt", "parttype": "0fc63daf-8483-4772-8e79-3d69d8477de4",
+          "partlabel": "Active", "fstype": "ext4", "mountpoints": ["/fixture"], "ro": false
+        }
+      ]
+    },
+    { "name": "/dev/loop-fake", "type": "loop", "size": 33554432, "log-sec": 512, "ro": true }
+  ]
+}

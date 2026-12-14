@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+  <key>DeviceIdentifier</key><string>disk3</string>
+  <key>MediaName</key><string>Synthetic disk</string>
+  <key>DeviceBlockSize</key><integer>4096</integer>
+  <key>TotalSize</key><integer>1073741824</integer>
+  <key>WritableMedia</key><true/>
+</dict>
+</plist>
