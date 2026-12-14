@@ -40,6 +40,8 @@ diskwiz create-image --output demo.img --image-size 33554432 --operations operat
 
 ## Features
 
+The desktop app follows the palette selected in [ShellWiz](https://github.com/BatchRouter/ShellWiz) under **Personalization → Themes**. Changes apply while the app is open. Without a shared preference, or with **Use each app’s original colors** enabled, DiskWiz uses its own palette.
+
 - Inspect detected disks and partition layout with read-only disk inventory.
 - Stage GPT partition create, delete, and resize operations in a plan. The desktop editor can undo staged changes and export them as JSON.
 - Validate a plan and create a fresh GPT image file. DiskWiz preserves existing files and opens physical disk layouts in read-only mode. New partitions contain space for a filesystem.

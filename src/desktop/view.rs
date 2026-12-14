@@ -6,7 +6,7 @@ use eframe::egui::{
 use wiz_ui::{Button, Icon};
 
 use super::dialogs::Dialog;
-use super::{COLORS, Desktop, Drive, PRODUCT};
+use super::{Desktop, Drive, PRODUCT};
 
 const WARNING: Color32 = Color32::from_rgb(248, 194, 117);
 const ERROR: Color32 = Color32::from_rgb(255, 164, 169);
@@ -132,10 +132,11 @@ pub(super) fn bytes(size: u64) -> String {
     format!("{size} B")
 }
 
-fn card() -> Frame {
+fn card(ui: &Ui) -> Frame {
+    let palette = wiz_ui::palette(ui.ctx());
     Frame::new()
-        .fill(COLORS.panel)
-        .stroke(Stroke::new(1.0_f32, COLORS.line))
+        .fill(palette.panel)
+        .stroke(Stroke::new(1.0_f32, palette.line))
         .corner_radius(10)
         .inner_margin(Margin::same(13))
 }
@@ -145,11 +146,13 @@ fn heading(ui: &mut Ui, title: &str, size: f32) {
 }
 
 fn muted(ui: &mut Ui, label: impl Into<String>) {
-    ui.label(RichText::new(label.into()).color(COLORS.muted));
+    let palette = wiz_ui::palette(ui.ctx());
+    ui.label(RichText::new(label.into()).color(palette.muted));
 }
 
 impl Desktop {
     pub(super) fn show(&mut self, root: &mut Ui) {
+        let palette = wiz_ui::palette(root.ctx());
         let enabled = self.job.is_none() && self.settings.window.is_none() && self.dialog.is_none();
         self.show_header(root, enabled);
         self.show_footer(root, enabled);
@@ -160,7 +163,7 @@ impl Desktop {
                 .show_separator_line(false)
                 .frame(
                     Frame::new()
-                        .fill(COLORS.bg)
+                        .fill(palette.bg)
                         .inner_margin(Margin::symmetric(13, 16)),
                 )
                 .show_inside(root, |ui| self.show_drives(ui, enabled));
@@ -168,7 +171,7 @@ impl Desktop {
         egui::CentralPanel::default()
             .frame(
                 Frame::new()
-                    .fill(COLORS.bg)
+                    .fill(palette.bg)
                     .inner_margin(Margin::symmetric(14, 14)),
             )
             .show_inside(root, |ui| {
@@ -215,6 +218,7 @@ impl Desktop {
     }
 
     fn show_drives(&mut self, ui: &mut Ui, enabled: bool) {
+        let palette = wiz_ui::palette(ui.ctx());
         heading(ui, "Drives", 19.0);
         ui.add_space(7.0);
         egui::ScrollArea::vertical()
@@ -255,7 +259,7 @@ impl Desktop {
                             self.current = Some(drive.key.clone());
                         }
                         ui.add(
-                            egui::Label::new(RichText::new(&text).small().color(COLORS.muted))
+                            egui::Label::new(RichText::new(&text).small().color(palette.muted))
                                 .truncate(),
                         )
                         .on_hover_text(text);
@@ -332,13 +336,14 @@ impl Desktop {
     }
 
     fn show_footer(&mut self, root: &mut Ui, enabled: bool) {
+        let palette = wiz_ui::palette(root.ctx());
         egui::Panel::bottom("diskwiz-footer")
             .show_separator_line(false)
             .frame(
                 Frame::new()
-                    .fill(COLORS.panel)
+                    .fill(palette.panel)
                     .inner_margin(Margin::symmetric(14, 9))
-                    .stroke(Stroke::new(1.0_f32, COLORS.line)),
+                    .stroke(Stroke::new(1.0_f32, palette.line)),
             )
             .show_inside(root, |ui| {
                 let wide = ui.available_width() >= 850.0;
@@ -367,12 +372,13 @@ impl Desktop {
     }
 
     fn show_notice(&self, ui: &mut Ui) {
+        let palette = wiz_ui::palette(ui.ctx());
         let pending = self
             .current()
             .map_or(0, |drive| drive.plan.operations().len());
         if pending > 0 {
             let changes = if pending == 1 { "change" } else { "changes" };
-            ui.label(RichText::new(format!("{pending} queued {changes}")).color(COLORS.accent));
+            ui.label(RichText::new(format!("{pending} queued {changes}")).color(palette.accent));
             ui.separator();
         }
         if let Some(job) = &self.job {
@@ -383,7 +389,7 @@ impl Desktop {
                 egui::Label::new(RichText::new(&notice.message).color(if notice.error {
                     ERROR
                 } else {
-                    COLORS.accent
+                    palette.accent
                 }))
                 .truncate(),
             )
@@ -433,7 +439,7 @@ impl Desktop {
 
     fn show_workspace(&mut self, ui: &mut Ui, enabled: bool) {
         let Some(drive) = self.current() else {
-            card().show(ui, |ui| {
+            card(ui).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 heading(
                     ui,
@@ -503,7 +509,7 @@ impl Desktop {
         let layout = regions(&drive.plan);
         let mut selected = drive.selected.clone();
         let mut dialog = None;
-        card().show(ui, |ui| {
+        card(ui).show(ui, |ui| {
             ui.set_min_width(ui.available_width());
             heading(ui, "Partition map", 18.0);
             ui.add_space(5.0);
@@ -567,8 +573,9 @@ fn disk_map(
     enabled: bool,
     labels: bool,
 ) {
+    let palette = wiz_ui::palette(ui.ctx());
     let (map, _) = ui.allocate_exact_size(vec2(ui.available_width(), 88.0), Sense::hover());
-    ui.painter().rect_filled(map, 6, COLORS.surface);
+    ui.painter().rect_filled(map, 6, palette.surface);
     if total == 0 {
         return;
     }
@@ -620,28 +627,32 @@ fn disk_map(
                         pos2(line, rect.bottom()),
                         pos2(line + rect.height(), rect.top()),
                     ],
-                    Stroke::new(1.0_f32, COLORS.line),
+                    Stroke::new(1.0_f32, palette.line),
                 );
                 line += 10.0;
             }
         }
-        painter.vline(rect.left(), rect.y_range(), Stroke::new(1.0_f32, COLORS.bg));
+        painter.vline(
+            rect.left(),
+            rect.y_range(),
+            Stroke::new(1.0_f32, palette.bg),
+        );
         if active || response.has_focus() {
             painter.rect_stroke(
                 rect,
                 2,
-                Stroke::new(2.0_f32, COLORS.accent),
+                Stroke::new(2.0_f32, palette.accent),
                 egui::StrokeKind::Inside,
             );
         }
         if labels && rect.width() >= 72.0 {
             let label_font = wiz_ui::fonts::font(ui.ctx(), 13.0, wiz_ui::fonts::LABEL);
-            let text = painter.layout_no_wrap(region.label().to_owned(), label_font, COLORS.text);
+            let text = painter.layout_no_wrap(region.label().to_owned(), label_font, palette.text);
             if text.size().x + 12.0 <= rect.width() {
                 painter.galley(
                     rect.center() - vec2(text.size().x * 0.5, 16.0),
                     text,
-                    COLORS.text,
+                    palette.text,
                 );
             }
             painter.text(
@@ -649,7 +660,7 @@ fn disk_map(
                 Align2::CENTER_CENTER,
                 bytes(region.size),
                 egui::TextStyle::Small.resolve(ui.style()),
-                COLORS.text,
+                palette.text,
             );
         }
         response.on_hover_text(format!(
@@ -668,6 +679,7 @@ fn partition_actions(
     enabled: bool,
     dialog: &mut Option<Dialog>,
 ) {
+    let palette = wiz_ui::palette(ui.ctx());
     let region = regions
         .iter()
         .find(|region| Some(&region.selection) == selected);
@@ -725,7 +737,7 @@ fn partition_actions(
                 egui::Label::new(
                     RichText::new(format!("{} selected", region.label()))
                         .small()
-                        .color(COLORS.muted),
+                        .color(palette.muted),
                 )
                 .truncate(),
             );
@@ -747,7 +759,8 @@ fn show_table(
     selected: &mut Option<Selection>,
     enabled: bool,
 ) {
-    card().show(ui, |ui| {
+    let palette = wiz_ui::palette(ui.ctx());
+    card(ui).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         heading(ui, "Partitions", 18.0);
         ui.add_space(4.0);
@@ -760,7 +773,7 @@ fn show_table(
             .striped(true)
             .show(ui, |ui| {
                 for name in ["Region", "Filesystem", "Size", "Start"] {
-                    ui.label(RichText::new(name).small().color(COLORS.muted));
+                    ui.label(RichText::new(name).small().color(palette.muted));
                 }
                 ui.end_row();
                 for region in regions {
@@ -819,7 +832,7 @@ fn show_inspector(
     regions: &[Region<'_>],
     selected: Option<&Selection>,
 ) {
-    card().show(ui, |ui| {
+    card(ui).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         heading(ui, "Region details", 18.0);
         ui.add_space(5.0);
@@ -858,7 +871,7 @@ fn show_inspector(
 }
 
 fn show_queue(ui: &mut Ui, drive: &Drive) {
-    card().show(ui, |ui| {
+    card(ui).show(ui, |ui| {
         ui.set_min_width(ui.available_width());
         let operations = drive.plan.operations();
         heading(ui, &format!("Queued changes ({})", operations.len()), 18.0);
