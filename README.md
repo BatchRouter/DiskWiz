@@ -48,11 +48,11 @@ The [DiskWiz guide](https://batchrouter.github.io/DocWiz/diskwiz/) covers CLI sy
 
 ## Research and benchmarks
 
-The quick start uses a disposable image file and a synthetic partition. Build and run the test suite to verify the planner, alignment checks, and disk-image output on your platform.
+The quick start produced a 33,554,432-byte file with a valid GPT signature. The plan placed the 8 MiB data partition at byte 1,048,576. Run the test suite to verify the planner, alignment checks, and disk-image output on your platform.
 
 ## Build from source
 
-Use stable Rust and your platform's native build tools. Build and verify from this repository.
+Use stable Rust and your platform's native build tools. The [native release workflow](.github/workflows/native-release.yml) lists the Mesa, X11, and Wayland packages used by the Ubuntu desktop build. Build and verify from this repository.
 
 ```sh
 cargo build --locked --release
@@ -60,6 +60,8 @@ cargo fmt --all -- --check
 cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
+
+For a CLI-only binary, run `cargo build --locked --release --no-default-features`.
 
 ## The Wiz family
 
