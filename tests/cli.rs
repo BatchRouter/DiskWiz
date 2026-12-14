@@ -14,7 +14,7 @@ fn help_and_version_do_not_need_a_gui() {
     assert!(output.status.success());
     assert_eq!(
         String::from_utf8_lossy(&output.stdout).trim(),
-        "diskwiz 0.1.0"
+        concat!("diskwiz ", env!("CARGO_PKG_VERSION"))
     );
 }
 
