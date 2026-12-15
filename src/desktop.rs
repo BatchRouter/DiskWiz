@@ -44,6 +44,10 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
             wiz_ui::configure_product(&creation.egui_ctx, PRODUCT);
             let mut app = Desktop::default();
             app.refresh(&creation.egui_ctx);
+            #[cfg(windows)]
+            {
+                app.window_border = wiz_ui::WindowBorder::install(creation);
+            }
             Ok(Box::new(app))
         }),
     )?;
@@ -123,6 +127,8 @@ struct Notice {
 
 #[derive(Default)]
 struct Desktop {
+    #[cfg(windows)]
+    window_border: Option<wiz_ui::WindowBorder>,
     drives: Vec<Drive>,
     current: Option<String>,
     images: usize,
@@ -405,5 +411,9 @@ impl eframe::App for Desktop {
         self.show(ui);
         self.show_dialog(&ctx);
         self.settings.show(&ctx);
+        #[cfg(windows)]
+        if let Some(border) = &mut self.window_border {
+            border.update(&ctx);
+        }
     }
 }
