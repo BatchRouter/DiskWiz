@@ -338,12 +338,10 @@ impl Desktop {
     fn show_footer(&mut self, root: &mut Ui, enabled: bool) {
         let palette = wiz_ui::palette(root.ctx());
         egui::Panel::bottom("diskwiz-footer")
-            .show_separator_line(false)
             .frame(
                 Frame::new()
                     .fill(palette.panel)
-                    .inner_margin(Margin::symmetric(14, 9))
-                    .stroke(Stroke::new(1.0_f32, palette.line)),
+                    .inner_margin(Margin::symmetric(15, 10)),
             )
             .show_inside(root, |ui| {
                 let wide = ui.available_width() >= 850.0;
