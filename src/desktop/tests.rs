@@ -62,7 +62,7 @@ fn click(app: &mut Desktop, ctx: &Context, width: f32, rect: egui::accesskit::Re
 fn image_editor_controls_fit_supported_widths() {
     let ctx = Context::default();
     ctx.enable_accesskit();
-    wiz_ui::configure_product(&ctx, PRODUCT);
+    wiz_ui::configure_product_local(&ctx, PRODUCT);
     let mut app = Desktop::default();
     app.new_image(128 * MIB).unwrap();
     for width in [590.0, 651.0, 652.0, 849.0, 879.0, 880.0, 1080.0, 1240.0] {
@@ -92,7 +92,7 @@ fn image_editor_controls_fit_supported_widths() {
 fn rendered_partition_widths_follow_their_byte_ranges() {
     let ctx = Context::default();
     ctx.enable_accesskit();
-    wiz_ui::configure_product(&ctx, PRODUCT);
+    wiz_ui::configure_product_local(&ctx, PRODUCT);
     let mut app = Desktop::default();
     app.new_image(64 * MIB).unwrap();
     let start = app.current().unwrap().plan.free_extents()[0].start_bytes;
@@ -126,7 +126,7 @@ fn rendered_partition_widths_follow_their_byte_ranges() {
 fn queue_a_partition_from_the_desktop_and_write_a_real_image() {
     let ctx = Context::default();
     ctx.enable_accesskit();
-    wiz_ui::configure_product(&ctx, PRODUCT);
+    wiz_ui::configure_product_local(&ctx, PRODUCT);
     let mut app = Desktop::default();
     app.new_image(32 * MIB).unwrap();
     let width = 590.0;

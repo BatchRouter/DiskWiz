@@ -8,13 +8,12 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use diskwiz::{Disk, Inventory, Operation, Plan, create_image, inventory, write_plan};
 use eframe::egui::{self, Context, Ui};
-use wiz_ui::{Palette, Product};
+use wiz_ui::Product;
 
 use self::dialogs::{Dialog, Settings};
 use self::view::{Region, Selection, regions};
 
 const PRODUCT: Product = Product::DiskWiz;
-const COLORS: Palette = PRODUCT.palette();
 const MIB: u64 = 1 << 20;
 
 fn output_extension(mut path: PathBuf, extension: &str) -> PathBuf {
