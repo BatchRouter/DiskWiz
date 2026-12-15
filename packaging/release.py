@@ -22,6 +22,8 @@ from notices import release_packages, render
 ROOT = Path(__file__).resolve().parents[1]
 PRODUCT = "DiskWiz"
 BINARY = "diskwiz"
+TERMINAL = "dwz"
+COMMANDS = (BINARY, TERMINAL)
 TARGETS = (
     "x86_64-pc-windows-msvc",
     "x86_64-unknown-linux-gnu",
@@ -35,7 +37,6 @@ RUST_COPYRIGHT = "RUST-COPYRIGHT.html"
 LICENSE_FILES = {"LICENSE", NOTICES, RUST_COPYRIGHT}
 BUNDLE = f"{PRODUCT}.app"
 CONTENTS = f"{BUNDLE}/Contents"
-APP_EXECUTABLE = f"{CONTENTS}/MacOS/{BINARY}"
 INFO_PLIST = f"{CONTENTS}/Info.plist"
 CODE_RESOURCES = f"{CONTENTS}/_CodeSignature/CodeResources"
 DESKTOP_ENTRY = f"io.github.batchrouter.{BINARY}.desktop"
@@ -50,8 +51,8 @@ def manifest_version():
     return version
 
 
-def binary_name(target):
-    return f"{BINARY}.exe" if "-windows-" in target else BINARY
+def binary_name(target, command=BINARY):
+    return f"{command}.exe" if "-windows-" in target else command
 
 
 def asset_name(version, target):
@@ -63,8 +64,8 @@ def asset_names(version):
     return {asset_name(version, target) for target in TARGETS} | set(INSTALLERS) | {CHECKSUMS}
 
 
-def archive_executable(target):
-    return APP_EXECUTABLE if target.endswith("-apple-darwin") else binary_name(target)
+def archive_executable(target, command=BINARY):
+    return f"{CONTENTS}/MacOS/{command}" if target.endswith("-apple-darwin") else binary_name(target, command)
 
 
 def bundle_metadata(version):
@@ -82,20 +83,22 @@ def bundle_metadata(version):
     }
 
 
-def bundle_payload(executable, notices, version):
+def bundle_payload(executables, notices, version):
     with tempfile.TemporaryDirectory(prefix=f"{BINARY}-bundle-") as temp:
         root = Path(temp)
-        binary = root / APP_EXECUTABLE
-        binary.parent.mkdir(parents=True)
-        binary.write_bytes(executable)
-        binary.chmod(0o755)
+        (root / CONTENTS / "MacOS").mkdir(parents=True)
+        for command, executable in executables.items():
+            binary = root / CONTENTS / "MacOS" / command
+            binary.write_bytes(executable)
+            binary.chmod(0o755)
+            subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(binary)], check=True)
         (root / INFO_PLIST).write_bytes(plistlib.dumps(bundle_metadata(version)))
         resources = root / CONTENTS / "Resources"
         resources.mkdir()
         for name, body in notices.items():
             (resources / name).write_bytes(body)
         subprocess.run(["codesign", "--force", "--sign", "-", "--timestamp=none", str(root / BUNDLE)], check=True)
-        return {path.relative_to(root).as_posix(): (path.read_bytes(), 0o755 if path == binary else 0o644)
+        return {path.relative_to(root).as_posix(): (path.read_bytes(), 0o755 if path.parent.name == "MacOS" else 0o644)
                 for path in sorted((root / BUNDLE).rglob("*")) if path.is_file()}
 
 
@@ -114,9 +117,10 @@ def check_architecture(binary, target):
         raise ValueError(f"Executable architecture does not match {target}")
 
 
-def pack(target, binary, out):
-    executable = binary.read_bytes()
-    check_architecture(executable, target)
+def pack(target, binary, terminal, out):
+    executables = {BINARY: binary.read_bytes(), TERMINAL: terminal.read_bytes()}
+    for executable in executables.values():
+        check_architecture(executable, target)
     sysroot = Path(subprocess.check_output(["rustc", "--print", "sysroot"], text=True, cwd=ROOT).strip())
     notices = {
         "LICENSE": (ROOT / "LICENSE").read_bytes(),
@@ -125,10 +129,11 @@ def pack(target, binary, out):
     }
     version = manifest_version()
     if target.endswith("-apple-darwin"):
-        payload = bundle_payload(executable, notices, version)
+        payload = bundle_payload(executables, notices, version)
     else:
         payload = {name: (body, 0o644) for name, body in notices.items()}
-        payload[binary_name(target)] = (executable, 0o755)
+        for command, executable in executables.items():
+            payload[binary_name(target, command)] = (executable, 0o755)
         if "-linux-" in target:
             payload[DESKTOP_ENTRY] = ((ROOT / "packaging" / DESKTOP_ENTRY).read_bytes(), 0o644)
     out.mkdir(parents=True, exist_ok=True)
@@ -157,11 +162,11 @@ def require_entries(names, expected, path):
 
 
 def checked_contents(path, target):
-    executable = archive_executable(target)
-    expected_names = LICENSE_FILES | {executable}
+    executables = {archive_executable(target, command) for command in COMMANDS}
+    expected_names = LICENSE_FILES | executables
     license_path = "LICENSE"
     if target.endswith("-apple-darwin"):
-        expected_names = {f"{CONTENTS}/Resources/{name}" for name in LICENSE_FILES} | {executable, INFO_PLIST, CODE_RESOURCES}
+        expected_names = {f"{CONTENTS}/Resources/{name}" for name in LICENSE_FILES} | executables | {INFO_PLIST, CODE_RESOURCES}
         license_path = f"{CONTENTS}/Resources/LICENSE"
     elif "-linux-" in target:
         expected_names.add(DESKTOP_ENTRY)
@@ -176,10 +181,11 @@ def checked_contents(path, target):
         with tarfile.open(path, "r:gz") as archive:
             entries = archive.getmembers()
             require_entries([entry.name for entry in entries], expected_names, path)
-            if any(not entry.isfile() for entry in entries) or archive.getmember(executable).mode != 0o755:
+            if any(not entry.isfile() for entry in entries) or any(archive.getmember(name).mode != 0o755 for name in executables):
                 raise ValueError(f"Invalid file type or executable mode in {path.name}")
             contents = {entry.name: archive.extractfile(entry).read() for entry in entries}
-    check_architecture(contents[executable], target)
+    for executable in executables:
+        check_architecture(contents[executable], target)
     expected_license = (ROOT / "LICENSE").read_bytes().replace(b"\r\n", b"\n")
     if any(not body for body in contents.values()) or contents[license_path].replace(b"\r\n", b"\n") != expected_license:
         raise ValueError(f"Empty file or incorrect project license in {path.name}")
@@ -189,23 +195,27 @@ def checked_contents(path, target):
 
 
 def smoke(path, target):
-    executable = archive_executable(target)
     contents = checked_contents(path, target)
     with tempfile.TemporaryDirectory(prefix=f"{BINARY}-package-") as temp:
-        binary = Path(temp) / executable
         for name, body in contents.items():
             entry = Path(temp) / name
             entry.parent.mkdir(parents=True, exist_ok=True)
             entry.write_bytes(body)
-        binary.chmod(0o755)
+        for command in COMMANDS:
+            (Path(temp) / archive_executable(target, command)).chmod(0o755)
         if target.endswith("-apple-darwin"):
             subprocess.run(["codesign", "--verify", "--deep", "--strict", str(Path(temp) / BUNDLE)], check=True)
         elif "-linux-" in target:
             subprocess.run(["desktop-file-validate", str(Path(temp) / DESKTOP_ENTRY)], check=True)
-        version = subprocess.check_output([str(binary), "--version"], text=True).strip()
-        if version != f"{BINARY} {manifest_version()}":
-            raise ValueError(f"Unexpected packaged binary version: {version!r}")
-        subprocess.run([str(binary), "--help"], stdout=subprocess.DEVNULL, check=True)
+        for command in COMMANDS:
+            binary = Path(temp) / archive_executable(target, command)
+            version = subprocess.check_output([str(binary), "--version"], text=True).strip()
+            if version != f"{command} {manifest_version()}":
+                raise ValueError(f"Unexpected packaged {command} version: {version!r}")
+            help_text = subprocess.check_output([str(binary), "--help"], text=True)
+            if not all(token in help_text for token in ("tui", "desktop", "create-image")):
+                raise ValueError(f"Missing packaged commands in {command} help")
+
 
 
 def sha256sum(path):
@@ -239,6 +249,7 @@ def main():
     build = commands.add_parser("pack")
     build.add_argument("--target", required=True, choices=TARGETS)
     build.add_argument("--binary", required=True, type=Path)
+    build.add_argument("--terminal", required=True, type=Path)
     build.add_argument("--out", required=True, type=Path)
     verify = commands.add_parser("smoke")
     verify.add_argument("--target", required=True, choices=TARGETS)
@@ -252,7 +263,7 @@ def main():
             parser.error(f"Release tag {args.tag!r} does not match Cargo version {current}")
         print(current)
     elif args.command == "pack":
-        print(pack(args.target, args.binary, args.out).as_posix())
+        print(pack(args.target, args.binary, args.terminal, args.out).as_posix())
     elif args.command == "smoke":
         smoke(args.archive, args.target)
     else:

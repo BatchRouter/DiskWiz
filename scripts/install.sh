@@ -78,23 +78,25 @@ if [ "${actual%% *}" != "$digest" ]; then
 fi
 
 tar -xzf "$scratch/$archive" -C "$scratch"
-downloaded="$scratch/diskwiz"
+downloaded="$scratch"
 case "$target" in
     *-apple-darwin)
         app=DiskWiz.app
-        downloaded="$scratch/$app/Contents/MacOS/diskwiz"
+        downloaded="$scratch/$app/Contents/MacOS"
         codesign --verify --deep --strict "$scratch/$app"
         ;;
 esac
-if [ "$("$downloaded" --version)" != "diskwiz $version" ]; then
-    printf 'The downloaded executable did not report diskwiz %s.\n' "$version" >&2
-    exit 1
-fi
 mkdir -p "$bin_dir"
-if [ -d "$bin_dir/diskwiz" ]; then
-    printf 'The installation destination %s is a directory.\n' "$bin_dir/diskwiz" >&2
-    exit 1
-fi
+for command in diskwiz dwz; do
+    if [ "$("$downloaded/$command" --version)" != "$command $version" ]; then
+        printf 'The downloaded executable did not report %s %s.\n' "$command" "$version" >&2
+        exit 1
+    fi
+    if [ -d "$bin_dir/$command" ]; then
+        printf 'The installation destination %s is a directory.\n' "$bin_dir/$command" >&2
+        exit 1
+    fi
+done
 staged=$(mktemp -d "$bin_dir/.diskwiz.XXXXXXXX")
 case "$target" in
     *-apple-darwin)
@@ -111,7 +113,9 @@ case "$target" in
         app_destination="$applications/$app"
         app_binary="$app_destination/Contents/MacOS/diskwiz"
         ditto "$scratch/$app" "$app_stage/$app"
-        ln -s "$app_binary" "$staged/diskwiz"
+        for command in diskwiz dwz; do
+            ln -s "$app_destination/Contents/MacOS/$command" "$staged/$command"
+        done
         if [ -e "$app_destination" ] || [ -L "$app_destination" ]; then
             if [ -L "$app_destination" ] || [ ! -f "$app_binary" ]; then
                 printf 'Cannot replace the existing path %s.\n' "$app_destination" >&2
@@ -123,9 +127,13 @@ case "$target" in
         printf 'Installed %s\n' "$app_destination"
         ;;
     *)
-        cp "$downloaded" "$staged/diskwiz"
-        chmod 755 "$staged/diskwiz"
+        for command in diskwiz dwz; do
+            cp "$downloaded/$command" "$staged/$command"
+            chmod 755 "$staged/$command"
+        done
         ;;
 esac
-mv -f "$staged/diskwiz" "$bin_dir/diskwiz"
-printf 'Installed %s\n' "$bin_dir/diskwiz"
+for command in diskwiz dwz; do
+    mv -f "$staged/$command" "$bin_dir/$command"
+    printf 'Installed %s\n' "$bin_dir/$command"
+done

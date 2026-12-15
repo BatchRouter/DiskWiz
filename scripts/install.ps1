@@ -18,7 +18,9 @@ $release = "https://github.com/BatchRouter/DiskWiz/releases/download/$Tag"
 $directory = Join-Path $env:LOCALAPPDATA 'DiskWiz'
 $destination = Join-Path $directory 'diskwiz.exe'
 $scratch = Join-Path ([IO.Path]::GetTempPath()) ('diskwiz-install-' + [Guid]::NewGuid().ToString('N'))
-$staged = Join-Path $directory ('.diskwiz-' + [Guid]::NewGuid().ToString('N') + '.tmp')
+$staged = Join-Path $directory ('.diskwiz-' + [Guid]::NewGuid().ToString('N'))
+$commands = @('diskwiz', 'dwz')
+$preserveStage = $false
 
 function Receive-ReleaseFile([string] $Url, [string] $Path) {
     curl.exe -q --proto '=https' --proto-redir '=https' --fail --silent --show-error `
@@ -60,30 +62,66 @@ try {
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory($download, $scratch)
-    $binary = Join-Path $scratch 'diskwiz.exe'
-    $reported = & $binary --version
-    if ($LASTEXITCODE -ne 0 -or $reported -cne "diskwiz $version") {
-        throw "The downloaded executable did not report diskwiz $version."
+    foreach ($command in $commands) {
+        $binary = Join-Path $scratch "$command.exe"
+        $reported = & $binary --version
+        if ($LASTEXITCODE -ne 0 -or $reported -cne "$command $version") {
+            throw "The downloaded executable did not report $command $version."
+        }
+        if (Test-Path -LiteralPath (Join-Path $directory "$command.exe") -PathType Container) {
+            throw "The installation destination for $command is a directory."
+        }
     }
     New-Item -ItemType Directory -Path $directory -Force | Out-Null
-    Copy-Item -LiteralPath $binary -Destination $staged
-    if ([IO.File]::Exists($destination)) {
-        [IO.File]::Replace($staged, $destination, [NullString]::Value)
-    } else {
-        [IO.File]::Move($staged, $destination)
+    New-Item -ItemType Directory -Path $staged | Out-Null
+    foreach ($command in $commands) {
+        Copy-Item -LiteralPath (Join-Path $scratch "$command.exe") -Destination $staged
+    }
+    $installed = @()
+    try {
+        foreach ($command in $commands) {
+            $source = Join-Path $staged "$command.exe"
+            $target = Join-Path $directory "$command.exe"
+            if ([IO.File]::Exists($target)) {
+                [IO.File]::Replace($source, $target, (Join-Path $staged "$command.previous"))
+            } else {
+                [IO.File]::Move($source, $target)
+            }
+            $installed += $command
+        }
+    } catch {
+        try {
+            foreach ($command in $installed) {
+                $target = Join-Path $directory "$command.exe"
+                $previous = Join-Path $staged "$command.previous"
+                if ([IO.File]::Exists($previous)) {
+                    [IO.File]::Replace($previous, $target, [NullString]::Value)
+                } else {
+                    [IO.File]::Delete($target)
+                }
+            }
+        } catch {
+            $preserveStage = $true
+            throw "Could not roll back the DiskWiz upgrade. Recoverable files are in $staged. $_"
+        }
+        throw
     }
     $startMenu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'
     New-Item -ItemType Directory -Path $startMenu -Force | Out-Null
     $shell = New-Object -ComObject WScript.Shell
     $shortcut = $shell.CreateShortcut((Join-Path $startMenu 'DiskWiz.lnk'))
     $shortcut.TargetPath = $destination
+    $shortcut.Arguments = 'desktop'
     $shortcut.WorkingDirectory = $directory
     $shortcut.Description = 'Open DiskWiz'
     $shortcut.Save()
-    Write-Output "Installed $destination"
+    foreach ($command in $commands) {
+        $installedPath = Join-Path $directory "$command.exe"
+        Write-Output "Installed $installedPath"
+    }
 } finally {
     Remove-Item -LiteralPath $scratch -Recurse -Force
-    if (Test-Path -LiteralPath $staged) {
-        Remove-Item -LiteralPath $staged -Force
+    if (!$preserveStage -and (Test-Path -LiteralPath $staged)) {
+        Remove-Item -LiteralPath $staged -Recurse -Force
     }
 }
