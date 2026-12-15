@@ -340,7 +340,8 @@ impl Settings {
                     .horizontal(|ui| {
                         ui.label(wiz_ui::fonts::heading(ctx, "Settings").size(22.0));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.button("Close").clicked()
+                            ui.add(wiz_ui::Button::quiet(wiz_ui::Icon::Close, "Close"))
+                                .clicked()
                         })
                         .inner
                     })
@@ -352,7 +353,11 @@ impl Settings {
                         "Region labels",
                         Some("Labels appear in map segments large enough to fit them."),
                         |ui| {
-                            ui.checkbox(&mut self.show_map_labels, "Show partition labels");
+                            wiz_ui::checkbox(
+                                ui,
+                                &mut self.show_map_labels,
+                                "Show partition labels",
+                            );
                         },
                     ),
                     "images" => settings_card(

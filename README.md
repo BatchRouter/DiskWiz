@@ -34,9 +34,9 @@ The Windows installer uses `%LOCALAPPDATA%\DiskWiz` and creates a Start Menu sho
 
 [Website](https://batchrouter.github.io/DiskWiz/) · [Downloads](https://github.com/BatchRouter/DiskWiz/releases) · [Docs](https://batchrouter.github.io/DocWiz/diskwiz/) · [Contribute](CONTRIBUTING.md)
 
-![Disk selector, partition layout, and operations queued for a new GPT image](docs/assets/app-preview.svg)
+![DiskWiz showing two planned partitions and unallocated space on a GPT image](docs/assets/app-preview.png)
 
-Illustrated preview of the partition map and the GPT image planner.
+Partition plan for a sample 512 MiB image.
 
 ## Quick start
 
