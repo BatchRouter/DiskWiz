@@ -40,7 +40,9 @@ def smoke(binary, *args, env, terminate=False):
     try:
         resize(slave, 100, 26)
         original = termios.tcgetattr(slave)
-        with subprocess.Popen([binary, *args], stdin=slave, stdout=slave, stderr=slave, env=env) as process:
+        with subprocess.Popen(
+            [binary, *args], stdin=slave, stdout=slave, stderr=slave, env=env, start_new_session=True,
+        ) as process:
             try:
                 expect(master, b"Partition layout")
                 assert termios.tcgetattr(slave) != original, "The editor did not enter raw mode"
