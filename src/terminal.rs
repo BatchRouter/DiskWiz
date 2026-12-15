@@ -430,13 +430,11 @@ fn run_screen() -> io::Result<()> {
     let signals = ExitSignals::register()?;
     let _screen = Screen::enter()?;
     let mut terminal = Terminal::new(CrosstermBackend::new(io::stdout()))?;
-    app_loop(&mut terminal, || {
-        #[cfg(unix)]
-        if signals.requested.load(std::sync::atomic::Ordering::Relaxed) {
-            return true;
-        }
-        false
-    })
+    #[cfg(unix)]
+    let exit_requested = || signals.requested.load(std::sync::atomic::Ordering::Relaxed);
+    #[cfg(not(unix))]
+    let exit_requested = || false;
+    app_loop(&mut terminal, exit_requested)
 }
 
 #[cfg(unix)]
