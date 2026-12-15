@@ -1,6 +1,6 @@
-<h1><img src=".github/wiz-mark.svg" width="42" height="42" alt=""> DiskWiz</h1>
-
-See how your disks are laid out, then try partition changes in a fresh GPT image.
+<p align="center"><img src=".github/wiz-mark.svg" width="96" height="96" alt=""></p>
+<h1 align="center">DiskWiz</h1>
+<p align="center">See how your disks are laid out, then try partition changes in a fresh GPT image.</p>
 
 ## Install
 
