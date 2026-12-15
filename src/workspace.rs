@@ -449,7 +449,7 @@ pub(crate) fn operation_label(drive: &Drive, operation: &Operation) -> String {
             start_bytes,
             size_bytes,
         } => format!(
-            "Create {name} Â· {} at {}",
+            "Create {name} · {} at {}",
             bytes(*size_bytes),
             bytes(*start_bytes)
         ),

@@ -182,7 +182,7 @@ impl Dialog {
                 ..
             } => {
                 ui.label(format!(
-                    "{name} Â· {} Â· Partition-table geometry",
+                    "{name} · {} · Partition-table geometry",
                     bytes(*old_size)
                 ));
                 ui.weak(format!("Contiguous capacity {}", bytes(*maximum)));

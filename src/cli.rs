@@ -187,7 +187,7 @@ fn print_inventory(json: bool, output: &mut impl Write) -> Result<(), Box<dyn Er
     }
     for disk in report.disks {
         let state = if disk.read_only {
-            " Â· planning disabled"
+            " · planning disabled"
         } else {
             ""
         };
@@ -203,7 +203,7 @@ fn print_inventory(json: bool, output: &mut impl Write) -> Result<(), Box<dyn Er
         )?;
         for partition in disk.partitions {
             let protected = if partition.protected {
-                " Â· protected"
+                " · protected"
             } else {
                 ""
             };

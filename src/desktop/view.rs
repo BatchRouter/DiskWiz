@@ -123,7 +123,7 @@ impl Desktop {
             bar.trailing(|ui| {
                 if ui
                     .add_enabled(enabled, Button::quiet(Icon::Settings, "Settings"))
-                    .on_hover_text("Open Settings with Ctrl/âŒ˜ + comma")
+                    .on_hover_text("Open Settings with Ctrl/⌘ + comma")
                     .clicked()
                 {
                     self.settings.open();
@@ -157,7 +157,7 @@ impl Desktop {
                             bytes(drive.plan.disk().size_bytes)
                         } else {
                             format!(
-                                "{} Â· {}",
+                                "{} · {}",
                                 bytes(drive.plan.disk().size_bytes),
                                 drive.plan.disk().id
                             )
@@ -187,7 +187,7 @@ impl Desktop {
                     muted(
                         ui,
                         if self.workspace.job.is_some() {
-                            "Reading drivesâ€¦"
+                            "Reading drives…"
                         } else {
                             "No drives found"
                         },
@@ -204,7 +204,7 @@ impl Desktop {
                 return;
             };
             let title = format!(
-                "{} Â· {}",
+                "{} · {}",
                 drive.label(),
                 bytes(drive.plan.disk().size_bytes)
             );
@@ -217,10 +217,10 @@ impl Desktop {
                         for drive in &self.workspace.drives {
                             let disk = drive.plan.disk();
                             let label = if drive.plan.is_image() {
-                                format!("{} Â· {}", drive.label(), bytes(disk.size_bytes))
+                                format!("{} · {}", drive.label(), bytes(disk.size_bytes))
                             } else {
                                 format!(
-                                    "{} Â· {} Â· {}",
+                                    "{} · {} · {}",
                                     drive.label(),
                                     disk.id,
                                     bytes(disk.size_bytes)
@@ -325,7 +325,7 @@ impl Desktop {
         {
             muted(ui, "GPT image draft");
         } else {
-            muted(ui, "Physical drive inventory Â· Read-only access");
+            muted(ui, "Physical drive inventory · Read-only access");
         }
     }
 
@@ -339,7 +339,7 @@ impl Desktop {
             match action {
                 0 if ui
                     .add_enabled(enabled && pending > 0, Button::quiet(Icon::Back, "Undo"))
-                    .on_hover_text("Undo the last queued change (Ctrl/âŒ˜ + Z)")
+                    .on_hover_text("Undo the last queued change (Ctrl/⌘ + Z)")
                     .clicked() =>
                 {
                     self.workspace.undo()
@@ -355,7 +355,7 @@ impl Desktop {
                 }
                 2 if image
                     && ui
-                        .add_enabled(enabled, Button::primary(Icon::Drive, "Write imageâ€¦"))
+                        .add_enabled(enabled, Button::primary(Icon::Drive, "Write image…"))
                         .clicked() =>
                 {
                     self.choose_image_path()
@@ -399,17 +399,17 @@ impl Desktop {
         let kind = if drive.plan.is_image() {
             "Image draft"
         } else {
-            "Physical drive Â· Plan only"
+            "Physical drive · Plan only"
         };
         let id = if drive.plan.is_image() {
             String::new()
         } else {
-            format!("{} Â· ", disk.id)
+            format!("{} · ", disk.id)
         };
         muted(
             ui,
             format!(
-                "{id}{} Â· {} Â· {} bytes per sector Â· {kind}",
+                "{id}{} · {} · {} bytes per sector · {kind}",
                 bytes(disk.size_bytes),
                 disk.table,
                 disk.logical_sector_size
@@ -589,7 +589,7 @@ fn disk_map(
             );
         }
         response.on_hover_text(format!(
-            "{} Â· {}\nStarts at byte {}",
+            "{} · {}\nStarts at byte {}",
             region.label(),
             bytes(region.size),
             region.start
@@ -718,7 +718,7 @@ fn show_table(
                             region
                                 .partition
                                 .and_then(|part| part.filesystem.as_deref())
-                                .unwrap_or("â€”"),
+                                .unwrap_or("—"),
                         )
                         .truncate(),
                     );
@@ -761,7 +761,7 @@ fn show_inspector(
         let sector = u64::from(drive.plan.disk().logical_sector_size).max(1);
         muted(
             ui,
-            format!("{} Â· {} sectors", bytes(region.size), region.size / sector),
+            format!("{} · {} sectors", bytes(region.size), region.size / sector),
         );
         muted(ui, format!("Start at sector {}", region.start / sector));
         if let Some(partition) = region.partition {

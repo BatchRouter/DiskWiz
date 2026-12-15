@@ -76,7 +76,7 @@ fn image_editor_controls_fit_supported_widths() {
             "Settings",
             "New partition",
             "Export plan",
-            "Write imageâ€¦",
+            "Write image…",
         ] {
             let rect = bounds(&tree, label);
             assert!(
