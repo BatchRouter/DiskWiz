@@ -2,9 +2,17 @@
 
 #![forbid(unsafe_code)]
 
+mod cli;
+#[cfg(feature = "desktop")]
+mod desktop;
 mod image;
 mod inventory;
 mod plan;
+mod terminal;
+mod workspace;
+
+#[doc(hidden)]
+pub use cli::{Launcher, run_cli};
 
 use std::fmt;
 use std::io;

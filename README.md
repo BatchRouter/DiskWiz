@@ -21,10 +21,10 @@ scoop install https://raw.githubusercontent.com/BatchRouter/StartWiz/main/bucket
 **macOS Intel or Apple Silicon and Linux x64 · Terminal**
 
 ```sh
-installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/DiskWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.1.4
+installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/DiskWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.2.0
 ```
 
-The commands install v0.1.4 and verify the downloaded archives. Get an installer or portable package from [Releases](https://github.com/BatchRouter/DiskWiz/releases/tag/v0.1.4) if you prefer a manual download. The Windows location and shortcut below apply to the standalone installer.
+The commands install v0.2.0 and verify the downloaded archives. Get an installer or portable package from [Releases](https://github.com/BatchRouter/DiskWiz/releases/tag/v0.2.0) if you prefer a manual download. The Windows location and shortcut below apply to the standalone installer.
 
 <details>
 <summary>Standalone Windows installer and app locations</summary>
@@ -33,10 +33,10 @@ Download and run the standalone Windows installer from a folder where you can sa
 
 ```powershell
 Invoke-WebRequest 'https://batchrouter.github.io/DiskWiz/install.ps1' -UseBasicParsing -OutFile install.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.1.4
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.2.0
 ```
 
-The Windows installer uses `%LOCALAPPDATA%\DiskWiz` and creates a Start Menu shortcut. Linux and macOS put the CLI entry in `${XDG_BIN_HOME:-$HOME/.local/bin}`. The macOS installer places `DiskWiz.app` in `~/Applications`. Add the CLI directory to `PATH` and run `diskwiz --version` to verify it. Launch the desktop app with `diskwiz` or open the app bundle on macOS. The Linux GUI needs OpenGL and an X11 or Wayland desktop session.
+The Windows installer uses `%LOCALAPPDATA%\DiskWiz` and creates a Start Menu shortcut. Linux and macOS put both commands in `${XDG_BIN_HOME:-$HOME/.local/bin}`. The macOS installer places `DiskWiz.app` in `~/Applications`. Add the CLI directory to `PATH` and run `dwz --version` to verify it. Use `dwz desktop`, the Start Menu shortcut, or the macOS app bundle to launch the desktop editor. The Linux GUI needs OpenGL and an X11 or Wayland desktop session.
 
 </details>
 
@@ -48,14 +48,22 @@ Partition plan for a sample 512 MiB image.
 
 ## Quick start
 
-List the disks your operating system exposes.
+Launch the terminal editor and open its keyboard help with `?`.
 
 ```sh
-diskwiz list
-diskwiz list --json
+dwz
 ```
 
-In the desktop app, select a detected disk to see its partition layout or start a blank GPT image plan. To try the workflow from a terminal, save the following as `operations.json` in a scratch directory.
+Press `1` to choose a physical drive or `n` to start a blank image. Use `2` to select an unallocated region, then `c` to queue a partition. From the image draft, `w` writes the planned GPT layout to a new file. [Terminal controls and desktop equivalents](docs/terminal.md)
+
+Use `dwz tui` to request the terminal editor explicitly, or `dwz desktop` for the desktop editor. Running `diskwiz` still opens the desktop editor. Both command names support the same scripted subcommands.
+
+```sh
+dwz list
+dwz list --json
+```
+
+For a scripted example, save the following as `operations.json` in a scratch directory.
 
 ```json
 [{"kind":"create","start_bytes":1048576,"size_bytes":8388608,"name":"Data"}]
@@ -64,16 +72,16 @@ In the desktop app, select a detected disk to see its partition layout or start 
 Preview an 8 MiB partition inside a 32 MiB disk image. The second command writes the image to a new file.
 
 ```sh
-diskwiz plan --image-size 33554432 --operations operations.json
-diskwiz create-image --output demo.img --image-size 33554432 --operations operations.json
+dwz plan --image-size 33554432 --operations operations.json
+dwz create-image --output demo.img --image-size 33554432 --operations operations.json
 ```
 
 ## Features
 
-The desktop app follows the palette selected in [ShellWiz](https://github.com/BatchRouter/ShellWiz) under **Personalization → Themes**. Changes apply while the app is open. Without a shared preference, or with **Use each app’s original colors** enabled, DiskWiz uses its own palette.
+Both editors follow the palette selected in [ShellWiz](https://github.com/BatchRouter/ShellWiz) under **Personalization → Themes**. Changes apply while the app is open. Without a shared preference, or with **Use each app’s original colors** enabled, DiskWiz uses its own palette.
 
 - Inspect detected disks and partition layout with read-only disk inventory.
-- Stage GPT partition create, delete, and resize operations in a plan. The desktop editor can undo staged changes and export them as JSON.
+- Stage GPT partition create, delete, and resize operations in a plan. Both editors can undo staged changes and export them as JSON.
 - Validate a plan and create a fresh GPT image file. DiskWiz preserves existing files and opens physical disk layouts in read-only mode. New partitions contain space for a filesystem.
 
 The [DiskWiz guide](https://batchrouter.github.io/DocWiz/diskwiz/) covers CLI syntax and platform behavior.
@@ -93,7 +101,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-For a CLI-only binary, run `cargo build --locked --release --no-default-features`.
+To build both commands with the TUI and scripted subcommands, with no GUI dependencies, run `cargo build --locked --release --no-default-features`.
 
 ## The Wiz family
 

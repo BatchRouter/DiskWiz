@@ -1,4 +1,7 @@
-use diskwiz::{Operation, Partition, PartitionTable, Plan};
+use crate::PartitionTable;
+use crate::workspace::{
+    Drive, Region, Selection, bytes, display_name, max_partition_size, operation_label, regions,
+};
 use eframe::egui::{
     self, Align, Align2, Color32, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, Ui, pos2,
     vec2,
@@ -6,7 +9,7 @@ use eframe::egui::{
 use wiz_ui::{Button, Icon};
 
 use super::dialogs::Dialog;
-use super::{Desktop, Drive, PRODUCT};
+use super::{Desktop, PRODUCT};
 
 const WARNING: Color32 = Color32::from_rgb(248, 194, 117);
 const ERROR: Color32 = Color32::from_rgb(255, 164, 169);
@@ -18,118 +21,29 @@ const AMBER: Color32 = Color32::from_rgb(118, 91, 52);
 const VIOLET: Color32 = Color32::from_rgb(92, 75, 141);
 const RAW: Color32 = Color32::from_rgb(75, 92, 130);
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) enum Selection {
-    Partition(String),
-    Free(u64),
-    Reserved(u64),
-}
-
-pub(super) struct Region<'a> {
-    pub(super) selection: Selection,
-    start: u64,
-    size: u64,
-    partition: Option<&'a Partition>,
-    mapped: bool,
-}
-
-pub(super) fn regions(plan: &Plan) -> Vec<Region<'_>> {
-    let disk = plan.disk();
-    let mut visible: Vec<_> = disk
-        .partitions
-        .iter()
-        .map(|partition| Region {
-            selection: Selection::Partition(partition.id.clone()),
-            start: partition.start_bytes,
-            size: partition.size_bytes,
-            partition: Some(partition),
-            mapped: true,
-        })
-        .chain(plan.free_extents().into_iter().map(|extent| Region {
-            selection: Selection::Free(extent.start_bytes),
-            start: extent.start_bytes,
-            size: extent.size_bytes,
-            partition: None,
-            mapped: true,
-        }))
-        .collect();
-    visible.sort_by_key(|region| region.start);
-    let mut covered = Vec::new();
-    let mut cursor = 0;
-    let mapped = plan.usable_extent().is_some();
-    for region in visible {
-        if cursor < region.start {
-            covered.push(reserved(cursor, region.start, mapped));
-        }
-        cursor = cursor.max(region.start.saturating_add(region.size));
-        covered.push(region);
-    }
-    if cursor < disk.size_bytes {
-        covered.push(reserved(cursor, disk.size_bytes, mapped));
-    }
-    covered
-}
-
-fn reserved(start: u64, end: u64, mapped: bool) -> Region<'static> {
-    Region {
-        selection: Selection::Reserved(start),
-        start,
-        size: end - start,
-        partition: None,
-        mapped,
-    }
-}
-
-impl Region<'_> {
-    fn label(&self) -> &str {
-        match (&self.selection, self.partition) {
-            (Selection::Free(_), _) => "Unallocated",
-            (Selection::Reserved(_), _) if self.mapped => "Reserved",
-            (Selection::Reserved(_), _) => "Unmapped",
-            (_, Some(partition)) if !partition.name.trim().is_empty() => &partition.name,
-            (_, Some(partition)) => &partition.id,
-            _ => "Partition",
-        }
-    }
-
-    fn color(&self) -> Color32 {
-        match &self.selection {
-            Selection::Free(_) => FREE,
-            Selection::Reserved(_) => RESERVED,
-            Selection::Partition(_) => {
-                let fs = self
-                    .partition
-                    .and_then(|partition| partition.filesystem.as_deref())
-                    .unwrap_or_default()
-                    .to_ascii_lowercase();
-                if fs.contains("ntfs") || fs.contains("refs") {
-                    BLUE
-                } else if fs.contains("fat") || fs.contains("swap") {
-                    AMBER
-                } else if fs.contains("ext") || fs.contains("btrfs") || fs.contains("xfs") {
-                    GREEN
-                } else if fs.contains("apfs") || fs.contains("hfs") {
-                    VIOLET
-                } else {
-                    RAW
-                }
+fn region_color(region: &Region<'_>) -> Color32 {
+    match &region.selection {
+        Selection::Free(_) => FREE,
+        Selection::Reserved(_) => RESERVED,
+        Selection::Partition(_) => {
+            let fs = region
+                .partition
+                .and_then(|partition| partition.filesystem.as_deref())
+                .unwrap_or_default()
+                .to_ascii_lowercase();
+            if fs.contains("ntfs") || fs.contains("refs") {
+                BLUE
+            } else if fs.contains("fat") || fs.contains("swap") {
+                AMBER
+            } else if fs.contains("ext") || fs.contains("btrfs") || fs.contains("xfs") {
+                GREEN
+            } else if fs.contains("apfs") || fs.contains("hfs") {
+                VIOLET
+            } else {
+                RAW
             }
         }
     }
-}
-
-pub(super) fn bytes(size: u64) -> String {
-    for (unit, threshold) in [
-        ("TiB", 1u64 << 40),
-        ("GiB", 1 << 30),
-        ("MiB", 1 << 20),
-        ("KiB", 1 << 10),
-    ] {
-        if size >= threshold {
-            return format!("{:.1} {unit}", size as f64 / threshold as f64);
-        }
-    }
-    format!("{size} B")
 }
 
 fn card(ui: &Ui) -> Frame {
@@ -153,7 +67,8 @@ fn muted(ui: &mut Ui, label: impl Into<String>) {
 impl Desktop {
     pub(super) fn show(&mut self, root: &mut Ui) {
         let palette = wiz_ui::palette(root.ctx());
-        let enabled = self.job.is_none() && self.settings.window.is_none() && self.dialog.is_none();
+        let enabled =
+            self.workspace.job.is_none() && self.settings.window.is_none() && self.dialog.is_none();
         self.show_header(root, enabled);
         self.show_footer(root, enabled);
         let wide = root.available_width() >= 880.0;
@@ -208,7 +123,7 @@ impl Desktop {
             bar.trailing(|ui| {
                 if ui
                     .add_enabled(enabled, Button::quiet(Icon::Settings, "Settings"))
-                    .on_hover_text("Open Settings with Ctrl/⌘ + comma")
+                    .on_hover_text("Open Settings with Ctrl/âŒ˜ + comma")
                     .clicked()
                 {
                     self.settings.open();
@@ -227,6 +142,7 @@ impl Desktop {
             .show(ui, |ui| {
                 for (image, heading) in [(false, "Physical drives"), (true, "Disk images")] {
                     let mut entries = self
+                        .workspace
                         .drives
                         .iter()
                         .filter(|drive| drive.plan.is_image() == image)
@@ -236,12 +152,12 @@ impl Desktop {
                     }
                     muted(ui, heading);
                     for drive in entries {
-                        let active = Some(&drive.key) == self.current.as_ref();
+                        let active = Some(&drive.key) == self.workspace.current.as_ref();
                         let text = if image {
                             bytes(drive.plan.disk().size_bytes)
                         } else {
                             format!(
-                                "{} · {}",
+                                "{} Â· {}",
                                 bytes(drive.plan.disk().size_bytes),
                                 drive.plan.disk().id
                             )
@@ -256,7 +172,7 @@ impl Desktop {
                                 .min_size(vec2(available, 32.0)),
                         );
                         if response.on_hover_text(&label).clicked() {
-                            self.current = Some(drive.key.clone());
+                            self.workspace.current = Some(drive.key.clone());
                         }
                         ui.add(
                             egui::Label::new(RichText::new(&text).small().color(palette.muted))
@@ -267,11 +183,11 @@ impl Desktop {
                     }
                     ui.add_space(8.0);
                 }
-                if self.drives.is_empty() {
+                if self.workspace.drives.is_empty() {
                     muted(
                         ui,
-                        if self.job.is_some() {
-                            "Reading drives…"
+                        if self.workspace.job.is_some() {
+                            "Reading drivesâ€¦"
                         } else {
                             "No drives found"
                         },
@@ -283,12 +199,12 @@ impl Desktop {
 
     fn show_chooser(&mut self, ui: &mut Ui, enabled: bool) {
         ui.horizontal(|ui| {
-            let Some(drive) = self.current() else {
+            let Some(drive) = self.workspace.current() else {
                 self.show_warnings(ui);
                 return;
             };
             let title = format!(
-                "{} · {}",
+                "{} Â· {}",
                 drive.label(),
                 bytes(drive.plan.disk().size_bytes)
             );
@@ -298,19 +214,23 @@ impl Desktop {
                     .width(ui.available_width().min(330.0))
                     .truncate()
                     .show_ui(ui, |ui| {
-                        for drive in &self.drives {
+                        for drive in &self.workspace.drives {
                             let disk = drive.plan.disk();
                             let label = if drive.plan.is_image() {
-                                format!("{} · {}", drive.label(), bytes(disk.size_bytes))
+                                format!("{} Â· {}", drive.label(), bytes(disk.size_bytes))
                             } else {
                                 format!(
-                                    "{} · {} · {}",
+                                    "{} Â· {} Â· {}",
                                     drive.label(),
                                     disk.id,
                                     bytes(disk.size_bytes)
                                 )
                             };
-                            ui.selectable_value(&mut self.current, Some(drive.key.clone()), label);
+                            ui.selectable_value(
+                                &mut self.workspace.current,
+                                Some(drive.key.clone()),
+                                label,
+                            );
                         }
                     });
             });
@@ -319,16 +239,16 @@ impl Desktop {
     }
 
     fn show_warnings(&self, ui: &mut Ui) {
-        if self.warnings.is_empty() {
+        if self.workspace.warnings.is_empty() {
             return;
         }
-        let label = format!("Inventory notes ({})", self.warnings.len());
+        let label = format!("Inventory notes ({})", self.workspace.warnings.len());
         wiz_ui::button::menu(ui, Button::quiet(Icon::Info, &label), |ui| {
             egui::ScrollArea::vertical()
                 .max_height(280.0)
                 .show(ui, |ui| {
                     ui.set_max_width(360.0);
-                    for warning in &self.warnings {
+                    for warning in &self.workspace.warnings {
                         ui.label(warning);
                     }
                 });
@@ -349,7 +269,10 @@ impl Desktop {
                 let wide = ui.available_width() >= 850.0;
                 if wide {
                     ui.horizontal(|ui| {
-                        let show_image = self.current().is_some_and(|drive| drive.plan.is_image());
+                        let show_image = self
+                            .workspace
+                            .current()
+                            .is_some_and(|drive| drive.plan.is_image());
                         let reserved = if show_image { 460.0 } else { 295.0 };
                         let width = (ui.available_width() - reserved).max(0.0);
                         ui.allocate_ui_with_layout(
@@ -374,6 +297,7 @@ impl Desktop {
     fn show_notice(&self, ui: &mut Ui) {
         let palette = wiz_ui::palette(ui.ctx());
         let pending = self
+            .workspace
             .current()
             .map_or(0, |drive| drive.plan.operations().len());
         if pending > 0 {
@@ -381,10 +305,10 @@ impl Desktop {
             ui.label(RichText::new(format!("{pending} queued {changes}")).color(palette.accent));
             ui.separator();
         }
-        if let Some(job) = &self.job {
+        if let Some(job) = &self.workspace.job {
             ui.spinner();
             ui.label(job.label);
-        } else if let Some(notice) = &self.notice {
+        } else if let Some(notice) = &self.workspace.notice {
             ui.add(
                 egui::Label::new(RichText::new(&notice.message).color(if notice.error {
                     ERROR
@@ -394,15 +318,19 @@ impl Desktop {
                 .truncate(),
             )
             .on_hover_text(&notice.message);
-        } else if self.current().is_some_and(|drive| drive.plan.is_image()) {
+        } else if self
+            .workspace
+            .current()
+            .is_some_and(|drive| drive.plan.is_image())
+        {
             muted(ui, "GPT image draft");
         } else {
-            muted(ui, "Physical drive inventory · Read-only access");
+            muted(ui, "Physical drive inventory Â· Read-only access");
         }
     }
 
     fn show_plan_actions(&mut self, ui: &mut Ui, enabled: bool, reversed: bool) {
-        let drive = self.current();
+        let drive = self.workspace.current();
         let pending = drive.map_or(0, |drive| drive.plan.operations().len());
         let image = drive.is_some_and(|drive| drive.plan.is_image());
         let export = drive.is_some_and(|drive| !drive.stale());
@@ -411,10 +339,10 @@ impl Desktop {
             match action {
                 0 if ui
                     .add_enabled(enabled && pending > 0, Button::quiet(Icon::Back, "Undo"))
-                    .on_hover_text("Undo the last queued change (Ctrl/⌘ + Z)")
+                    .on_hover_text("Undo the last queued change (Ctrl/âŒ˜ + Z)")
                     .clicked() =>
                 {
-                    self.undo()
+                    self.workspace.undo()
                 }
                 1 if ui
                     .add_enabled(
@@ -427,7 +355,7 @@ impl Desktop {
                 }
                 2 if image
                     && ui
-                        .add_enabled(enabled, Button::primary(Icon::Drive, "Write image…"))
+                        .add_enabled(enabled, Button::primary(Icon::Drive, "Write imageâ€¦"))
                         .clicked() =>
                 {
                     self.choose_image_path()
@@ -438,12 +366,12 @@ impl Desktop {
     }
 
     fn show_workspace(&mut self, ui: &mut Ui, enabled: bool) {
-        let Some(drive) = self.current() else {
+        let Some(drive) = self.workspace.current() else {
             card(ui).show(ui, |ui| {
                 ui.set_min_width(ui.available_width());
                 heading(
                     ui,
-                    if self.job.is_some() {
+                    if self.workspace.job.is_some() {
                         "Reading drives"
                     } else {
                         "No drive selected"
@@ -471,17 +399,17 @@ impl Desktop {
         let kind = if drive.plan.is_image() {
             "Image draft"
         } else {
-            "Physical drive · Plan only"
+            "Physical drive Â· Plan only"
         };
         let id = if drive.plan.is_image() {
             String::new()
         } else {
-            format!("{} · ", disk.id)
+            format!("{} Â· ", disk.id)
         };
         muted(
             ui,
             format!(
-                "{id}{} · {} · {} bytes per sector · {kind}",
+                "{id}{} Â· {} Â· {} bytes per sector Â· {kind}",
                 bytes(disk.size_bytes),
                 disk.table,
                 disk.logical_sector_size
@@ -522,10 +450,7 @@ impl Desktop {
                 self.settings.show_map_labels,
             );
             ui.add_space(8.0);
-            let editable = enabled
-                && !drive.stale()
-                && !disk.read_only
-                && disk.table != PartitionTable::Unknown;
+            let editable = enabled && drive.editable();
             partition_actions(ui, &layout, selected.as_ref(), editable, &mut dialog);
         });
         ui.add_space(10.0);
@@ -556,7 +481,7 @@ impl Desktop {
         }
         ui.add_space(10.0);
         show_queue(ui, drive);
-        if let Some(drive) = self.current_mut() {
+        if let Some(drive) = self.workspace.current_mut() {
             drive.selected = selected;
         }
         if let Some(dialog) = dialog {
@@ -614,9 +539,9 @@ fn disk_map(
         }
         let painter = ui.painter().with_clip_rect(rect);
         let fill = if response.hovered() {
-            region.color().lerp_to_gamma(Color32::WHITE, 0.10)
+            region_color(region).lerp_to_gamma(Color32::WHITE, 0.10)
         } else {
-            region.color()
+            region_color(region)
         };
         painter.rect_filled(rect, 1, fill);
         if matches!(region.selection, Selection::Free(_)) {
@@ -664,7 +589,7 @@ fn disk_map(
             );
         }
         response.on_hover_text(format!(
-            "{} · {}\nStarts at byte {}",
+            "{} Â· {}\nStarts at byte {}",
             region.label(),
             bytes(region.size),
             region.start
@@ -684,9 +609,7 @@ fn partition_actions(
         .iter()
         .find(|region| Some(&region.selection) == selected);
     let free = region.filter(|region| matches!(region.selection, Selection::Free(_)));
-    let partition = region
-        .and_then(|region| region.partition)
-        .filter(|partition| !partition.protected && partition.mount_points.is_empty());
+    let partition = region.and_then(Region::editable_partition);
     ui.horizontal_wrapped(|ui| {
         if ui
             .add_enabled(
@@ -706,16 +629,11 @@ fn partition_actions(
             .clicked()
             && let Some(partition) = partition
         {
-            let end = partition.start_bytes.saturating_add(partition.size_bytes);
-            let extra = regions
-                .iter()
-                .find(|region| region.selection == Selection::Free(end))
-                .map_or(0, |region| region.size);
             *dialog = Some(Dialog::resize(
                 partition.id.clone(),
                 display_name(partition).to_owned(),
                 partition.size_bytes,
-                partition.size_bytes.saturating_add(extra),
+                max_partition_size(partition, regions),
             ));
         }
         if ui
@@ -743,14 +661,6 @@ fn partition_actions(
             );
         }
     });
-}
-
-fn display_name(partition: &Partition) -> &str {
-    if partition.name.trim().is_empty() {
-        &partition.id
-    } else {
-        &partition.name
-    }
 }
 
 fn show_table(
@@ -787,7 +697,7 @@ fn show_table(
                             ui.painter().rect_filled(
                                 chip,
                                 2,
-                                region.color().lerp_to_gamma(Color32::WHITE, 0.2),
+                                region_color(region).lerp_to_gamma(Color32::WHITE, 0.2),
                             );
                             let label = region.label();
                             if ui
@@ -808,7 +718,7 @@ fn show_table(
                             region
                                 .partition
                                 .and_then(|part| part.filesystem.as_deref())
-                                .unwrap_or("—"),
+                                .unwrap_or("â€”"),
                         )
                         .truncate(),
                     );
@@ -851,7 +761,7 @@ fn show_inspector(
         let sector = u64::from(drive.plan.disk().logical_sector_size).max(1);
         muted(
             ui,
-            format!("{} · {} sectors", bytes(region.size), region.size / sector),
+            format!("{} Â· {} sectors", bytes(region.size), region.size / sector),
         );
         muted(ui, format!("Start at sector {}", region.start / sector));
         if let Some(partition) = region.partition {
@@ -879,42 +789,9 @@ fn show_queue(ui: &mut Ui, drive: &Drive) {
             muted(ui, "Select a region to plan a partition change.");
         }
         for operation in operations {
-            let label = match operation {
-                Operation::Create {
-                    name,
-                    start_bytes,
-                    size_bytes,
-                } => format!(
-                    "Create {name} · {} at {}",
-                    bytes(*size_bytes),
-                    bytes(*start_bytes)
-                ),
-                Operation::Delete { partition_id } => {
-                    format!("Delete {}", operation_partition(drive, partition_id))
-                }
-                Operation::Resize {
-                    partition_id,
-                    size_bytes,
-                } => format!(
-                    "Resize {} to {}",
-                    operation_partition(drive, partition_id),
-                    bytes(*size_bytes)
-                ),
-            };
+            let label = operation_label(drive, operation);
             ui.add(egui::Label::new(label.as_str()).truncate())
                 .on_hover_text(label);
         }
     });
-}
-
-fn operation_partition<'a>(drive: &'a Drive, id: &'a str) -> &'a str {
-    drive
-        .plan
-        .disk()
-        .partitions
-        .iter()
-        .chain(drive.base.iter().flat_map(|disk| &disk.partitions))
-        .find(|partition| partition.id == id)
-        .map(display_name)
-        .unwrap_or(id)
 }
