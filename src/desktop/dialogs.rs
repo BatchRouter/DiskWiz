@@ -1,12 +1,12 @@
 use std::path::PathBuf;
 
-use diskwiz::Operation;
+use crate::Operation;
+use crate::workspace::{DEFAULT_IMAGE_MIB, MIB, bytes, default_partition_size};
 use eframe::egui::{self, Context, Ui, vec2};
 use wiz_ui::settings::{SettingsPage, SettingsState, settings_card, settings_view};
 use wiz_ui::{Button, Icon};
 
-use super::view::bytes;
-use super::{Desktop, MIB};
+use super::Desktop;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Unit {
@@ -114,12 +114,11 @@ impl Dialog {
     }
 
     pub(super) fn create(start: u64, extent: u64) -> Self {
-        let aligned = (extent / MIB) * MIB;
         Self::Create {
             name: String::new(),
             start,
             extent,
-            size: Size::new(if aligned > 0 { aligned } else { extent }),
+            size: Size::new(default_partition_size(extent)),
         }
     }
 
@@ -212,10 +211,10 @@ impl Dialog {
 
     fn submit(&self, app: &mut Desktop, ctx: &Context) -> Result<(), String> {
         match self {
-            Self::NewImage { capacity } => app.new_image(capacity.parse()?),
+            Self::NewImage { capacity } => app.workspace.new_image(capacity.parse()?),
             Self::Create {
                 name, start, size, ..
-            } => app.stage(Operation::Create {
+            } => app.workspace.stage(Operation::Create {
                 start_bytes: *start,
                 size_bytes: size.parse()?,
                 name: name.trim().to_owned(),
@@ -227,16 +226,18 @@ impl Dialog {
                 if size_bytes == *old_size {
                     return Err("Choose a different partition size.".into());
                 }
-                app.stage(Operation::Resize {
+                app.workspace.stage(Operation::Resize {
                     partition_id: id.clone(),
                     size_bytes,
                 })
             }
-            Self::Delete { id, .. } => app.stage(Operation::Delete {
+            Self::Delete { id, .. } => app.workspace.stage(Operation::Delete {
                 partition_id: id.clone(),
             }),
             Self::WriteImage { path } => {
-                app.write_image(ctx, path.clone());
+                let ctx = ctx.clone();
+                app.workspace
+                    .write_image(path.clone(), move || ctx.request_repaint());
                 Ok(())
             }
         }
@@ -254,7 +255,10 @@ impl Desktop {
             return;
         };
         let width = (ctx.content_rect().width() - 56.0).clamp(0.0, 478.0);
-        let drive_size = self.current().map(|drive| drive.plan.disk().size_bytes);
+        let drive_size = self
+            .workspace
+            .current()
+            .map(|drive| drive.plan.disk().size_bytes);
         let modal = egui::Modal::new(egui::Id::new("diskwiz-plan-dialog"))
             .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(egui::Margin::same(18)))
             .show(ctx, |ui| {
@@ -316,7 +320,7 @@ impl Default for Settings {
         Self {
             window: None,
             show_map_labels: true,
-            default_image_mib: 512,
+            default_image_mib: DEFAULT_IMAGE_MIB,
         }
     }
 }

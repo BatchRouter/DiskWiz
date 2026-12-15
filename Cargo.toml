@@ -1,11 +1,11 @@
 [package]
 name = "diskwiz"
-version = "0.1.4"
+version = "0.2.0"
 edition = "2024"
 description = "Read-only disk inventory and partition planning for Windows, Linux, and macOS"
 license = "Apache-2.0"
 repository = "https://github.com/BatchRouter/DiskWiz"
-default-run = "diskwiz"
+default-run = "dwz"
 
 [workspace]
 
@@ -16,6 +16,9 @@ desktop = ["dep:eframe", "dep:rfd", "dep:wiz-ui"]
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
 crc32fast = "1.5"
+crossterm = { version = "0.28.1", features = ["bracketed-paste"] }
+ratatui = { version = "0.29.0", default-features = false, features = ["crossterm"] }
+unicode-width = "0.2"
 eframe = { version = "0.34.3", optional = true, default-features = false, features = ["accesskit", "default_fonts", "glow", "wayland", "x11"] }
 rfd = { version = "0.17.2", optional = true }
 serde = { version = "1", features = ["derive"] }
@@ -25,6 +28,9 @@ wiz-ui = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "1fa481a1c7
 
 [target.'cfg(target_os = "macos")'.dependencies]
 plist = "1"
+
+[target.'cfg(unix)'.dependencies]
+signal-hook = "0.3"
 
 [dev-dependencies]
 plist = "1"

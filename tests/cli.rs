@@ -19,6 +19,28 @@ fn help_and_version_do_not_need_a_gui() {
 }
 
 #[test]
+fn dwz_supports_both_interfaces_and_handles_redirection() {
+    let dwz = || Command::new(env!("CARGO_BIN_EXE_dwz"));
+    let version = dwz().arg("--version").output().unwrap();
+    assert!(version.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&version.stdout).trim(),
+        concat!("dwz ", env!("CARGO_PKG_VERSION"))
+    );
+
+    let help = dwz().output().unwrap();
+    assert!(help.status.success());
+    let text = String::from_utf8_lossy(&help.stdout);
+    for command in ["Usage: dwz", "tui", "desktop", "create-image"] {
+        assert!(text.contains(command), "missing {command} in {text}");
+    }
+    let output = dwz().arg("tui").output().unwrap();
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("interactive input and output"));
+}
+
+#[test]
 fn plan_and_image_commands_replay_operations() {
     let fixture = tempfile::tempdir().unwrap();
     fs::write(
@@ -45,6 +67,19 @@ fn plan_and_image_commands_replay_operations() {
     );
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["projected"]["partitions"][0]["name"], "Data");
+    let terminal_cli = Command::new(env!("CARGO_BIN_EXE_dwz"))
+        .current_dir(fixture.path())
+        .args([
+            "plan",
+            "--image-size",
+            "33554432",
+            "--operations",
+            "ops.json",
+        ])
+        .output()
+        .unwrap();
+    assert!(terminal_cli.status.success());
+    assert_eq!(terminal_cli.stdout, output.stdout);
 
     let args = [
         "create-image",

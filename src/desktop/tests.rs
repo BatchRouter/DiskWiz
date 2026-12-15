@@ -2,6 +2,8 @@ use std::io::{Read, Seek};
 use std::time::Duration;
 
 use super::*;
+use crate::workspace::{JobResult, MIB};
+use crate::{Inventory, Operation, Plan};
 
 fn frame(
     app: &mut Desktop,
@@ -64,7 +66,7 @@ fn image_editor_controls_fit_supported_widths() {
     ctx.enable_accesskit();
     wiz_ui::configure_product_local(&ctx, PRODUCT);
     let mut app = Desktop::default();
-    app.new_image(128 * MIB).unwrap();
+    app.workspace.new_image(128 * MIB).unwrap();
     for width in [590.0, 651.0, 652.0, 849.0, 879.0, 880.0, 1080.0, 1240.0] {
         frame(&mut app, &ctx, width, vec![]);
         let tree = frame(&mut app, &ctx, width, vec![]);
@@ -94,14 +96,15 @@ fn rendered_partition_widths_follow_their_byte_ranges() {
     ctx.enable_accesskit();
     wiz_ui::configure_product_local(&ctx, PRODUCT);
     let mut app = Desktop::default();
-    app.new_image(64 * MIB).unwrap();
-    let start = app.current().unwrap().plan.free_extents()[0].start_bytes;
-    app.stage(Operation::Create {
-        start_bytes: start,
-        size_bytes: 16 * MIB,
-        name: "Data".into(),
-    })
-    .unwrap();
+    app.workspace.new_image(64 * MIB).unwrap();
+    let start = app.workspace.current().unwrap().plan.free_extents()[0].start_bytes;
+    app.workspace
+        .stage(Operation::Create {
+            start_bytes: start,
+            size_bytes: 16 * MIB,
+            name: "Data".into(),
+        })
+        .unwrap();
     frame(&mut app, &ctx, 1240.0, vec![]);
     let tree = frame(&mut app, &ctx, 1240.0, vec![]);
     let segment = |name| {
@@ -128,7 +131,7 @@ fn queue_a_partition_from_the_desktop_and_write_a_real_image() {
     ctx.enable_accesskit();
     wiz_ui::configure_product_local(&ctx, PRODUCT);
     let mut app = Desktop::default();
-    app.new_image(32 * MIB).unwrap();
+    app.workspace.new_image(32 * MIB).unwrap();
     let width = 590.0;
     let tree = frame(&mut app, &ctx, width, vec![]);
     click(&mut app, &ctx, width, bounds(&tree, "New partition"));
@@ -139,7 +142,7 @@ fn queue_a_partition_from_the_desktop_and_write_a_real_image() {
     let tree = frame(&mut app, &ctx, width, vec![]);
     click(&mut app, &ctx, width, bounds(&tree, "Queue creation"));
     assert!(app.dialog.is_none(), "dialog error {:?}", app.dialog_error);
-    let drive = app.current().unwrap();
+    let drive = app.workspace.current().unwrap();
     assert_eq!(drive.plan.operations().len(), 1);
     assert_eq!(drive.plan.disk().partitions[0].name, "Data");
 
@@ -152,7 +155,7 @@ fn queue_a_partition_from_the_desktop_and_write_a_real_image() {
     let tree = frame(&mut app, &ctx, width, vec![]);
     click(&mut app, &ctx, width, bounds(&tree, "Queue resize"));
     assert_eq!(
-        app.current().unwrap().plan.disk().partitions[0].size_bytes,
+        app.workspace.current().unwrap().plan.disk().partitions[0].size_bytes,
         8 * MIB
     );
 
@@ -160,17 +163,26 @@ fn queue_a_partition_from_the_desktop_and_write_a_real_image() {
     click(&mut app, &ctx, width, bounds(&tree, "Delete"));
     let tree = frame(&mut app, &ctx, width, vec![]);
     click(&mut app, &ctx, width, bounds(&tree, "Queue deletion"));
-    assert!(app.current().unwrap().plan.disk().partitions.is_empty());
-    app.undo();
+    assert!(
+        app.workspace
+            .current()
+            .unwrap()
+            .plan
+            .disk()
+            .partitions
+            .is_empty()
+    );
+    app.workspace.undo();
     assert_eq!(
-        app.current().unwrap().plan.disk().partitions[0].size_bytes,
+        app.workspace.current().unwrap().plan.disk().partitions[0].size_bytes,
         8 * MIB
     );
 
     let output = tempfile::tempdir().unwrap();
     let path = output.path().join("test.img");
-    app.write_image(&ctx, path.clone());
+    app.workspace.write_image(path.clone(), || {});
     let result = app
+        .workspace
         .job
         .take()
         .unwrap()
@@ -184,9 +196,17 @@ fn queue_a_partition_from_the_desktop_and_write_a_real_image() {
     let mut signature = [0; 8];
     file.read_exact(&mut signature).unwrap();
     assert_eq!(&signature, b"EFI PART");
-    app.undo();
-    app.undo();
-    assert!(app.current().unwrap().plan.disk().partitions.is_empty());
+    app.workspace.undo();
+    app.workspace.undo();
+    assert!(
+        app.workspace
+            .current()
+            .unwrap()
+            .plan
+            .disk()
+            .partitions
+            .is_empty()
+    );
 }
 
 #[test]
@@ -194,26 +214,27 @@ fn refresh_preserves_pending_changes_until_the_user_undoes_them() {
     let mut disk = Plan::new_image(64 * MIB).unwrap().disk().clone();
     disk.id = "physical-fixture".into();
     let mut app = Desktop::default();
-    app.replace_inventory(Inventory {
+    app.workspace.replace_inventory(Inventory {
         disks: vec![disk.clone()],
         warnings: vec![],
     });
-    let start = app.current().unwrap().plan.free_extents()[0].start_bytes;
-    app.stage(Operation::Create {
-        start_bytes: start,
-        size_bytes: 8 * MIB,
-        name: "Draft".into(),
-    })
-    .unwrap();
+    let start = app.workspace.current().unwrap().plan.free_extents()[0].start_bytes;
+    app.workspace
+        .stage(Operation::Create {
+            start_bytes: start,
+            size_bytes: 8 * MIB,
+            name: "Draft".into(),
+        })
+        .unwrap();
     disk.size_bytes += MIB;
-    app.replace_inventory(Inventory {
+    app.workspace.replace_inventory(Inventory {
         disks: vec![disk.clone()],
         warnings: vec![],
     });
-    assert!(app.current().unwrap().stale());
-    assert_eq!(app.current().unwrap().plan.operations().len(), 1);
-    app.undo();
-    let drive = app.current().unwrap();
+    assert!(app.workspace.current().unwrap().stale());
+    assert_eq!(app.workspace.current().unwrap().plan.operations().len(), 1);
+    app.workspace.undo();
+    let drive = app.workspace.current().unwrap();
     assert!(!drive.stale());
     assert_eq!(drive.plan.disk(), &disk);
 }
