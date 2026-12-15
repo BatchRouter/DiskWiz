@@ -24,10 +24,16 @@ fn output_extension(mut path: PathBuf, extension: &str) -> PathBuf {
 }
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let pixels: &[u8; 64 * 64 * 4] = include_bytes!("../assets/diskwiz.rgba");
     eframe::run_native(
         "DiskWiz",
         eframe::NativeOptions {
             viewport: egui::ViewportBuilder::default()
+                .with_icon(egui::IconData {
+                    rgba: pixels.to_vec(),
+                    width: 64,
+                    height: 64,
+                })
                 .with_app_id("com.batchrouter.DiskWiz")
                 .with_title("DiskWiz")
                 .with_inner_size([1240.0, 780.0])

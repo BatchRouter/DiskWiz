@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="diskwiz-tile" x1="6" y1="3" x2="53" y2="62" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9fe2f5"/>
+      <stop offset=".52" stop-color="#6ed3f0"/>
+      <stop offset="1" stop-color="#61b9d3"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#diskwiz-tile)"/>
+  <rect x="3" y="3" width="58" height="58" rx="14" fill="none" stroke="#fff" stroke-opacity=".33"/>
+  <g color="#101b23" fill="none" stroke="currentColor" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="15" y="17" width="34" height="30" rx="5"/>
+    <path d="M15 35h34"/>
+    <path d="M39 41a2.5 2.5 0 1 1 5 0 2.5 2.5 0 0 1-5 0Z" fill="currentColor" stroke="none"/>
+    <path d="M21 41h7"/>
+  </g>
+</svg>

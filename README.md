@@ -1,20 +1,42 @@
-# DiskWiz
+<h1><img src=".github/wiz-mark.svg" width="42" height="42" alt=""> DiskWiz</h1>
 
-Inspect disk layouts, plan GPT partition changes, and create new disk images. DiskWiz is an open-source desktop app and CLI from [BatchRouter](https://batchrouter.com).
-
-[Product site](https://batchrouter.github.io/DiskWiz/) · [Downloads](https://github.com/BatchRouter/DiskWiz/releases) · [Documentation](https://batchrouter.github.io/DocWiz/diskwiz/)
+See how your disks are laid out, then try partition changes in a fresh GPT image.
 
 ## Install
 
-Download your installer or portable package from the [v0.1.0 release](https://github.com/BatchRouter/DiskWiz/releases/tag/v0.1.0). Run the installer from its download directory.
+**Windows x64 · PowerShell with [Scoop](https://scoop.sh/)**
 
-| Platform | Shell | Command |
-| --- | --- | --- |
-| Windows x64 | PowerShell | `./install.ps1 v0.1.0` |
-| Linux x64 | POSIX shell | `sh ./install.sh v0.1.0` |
-| macOS Intel or Apple Silicon | POSIX shell | `sh ./install.sh v0.1.0` |
+```powershell
+scoop install https://raw.githubusercontent.com/BatchRouter/StartWiz/main/bucket/diskwiz.json
+```
+
+**macOS Intel or Apple Silicon and Linux x64 · Terminal**
+
+```sh
+installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/DiskWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.1.0
+```
+
+The commands install v0.1.0 and verify the downloaded archives. Get an installer or portable package from [Releases](https://github.com/BatchRouter/DiskWiz/releases/tag/v0.1.0) if you prefer a manual download. The Windows location and shortcut below apply to the standalone installer.
+
+<details>
+<summary>Standalone Windows installer and app locations</summary>
+
+Download and run the standalone Windows installer from a folder where you can save the script. [Read the installer](https://batchrouter.github.io/DiskWiz/install.ps1).
+
+```powershell
+Invoke-WebRequest 'https://batchrouter.github.io/DiskWiz/install.ps1' -UseBasicParsing -OutFile install.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.1.0
+```
 
 The Windows installer uses `%LOCALAPPDATA%\DiskWiz` and creates a Start Menu shortcut. Linux and macOS put the CLI entry in `${XDG_BIN_HOME:-$HOME/.local/bin}`. The macOS installer places `DiskWiz.app` in `~/Applications`. Add the CLI directory to `PATH` and run `diskwiz --version` to verify it. Launch the desktop app with `diskwiz` or open the app bundle on macOS. The Linux GUI needs OpenGL and an X11 or Wayland desktop session.
+
+</details>
+
+[Website](https://batchrouter.github.io/DiskWiz/) · [Downloads](https://github.com/BatchRouter/DiskWiz/releases) · [Docs](https://batchrouter.github.io/DocWiz/diskwiz/) · [Contribute](CONTRIBUTING.md)
+
+![Disk selector, partition layout, and operations queued for a new GPT image](docs/assets/app-preview.svg)
+
+Illustrated preview of the partition map and the GPT image planner.
 
 ## Quick start
 
