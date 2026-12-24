@@ -1,6 +1,6 @@
 [package]
 name = "diskwiz"
-version = "0.2.0"
+version = "0.2.1"
 edition = "2024"
 description = "Read-only disk inventory and partition planning for Windows, Linux, and macOS"
 license = "Apache-2.0"
