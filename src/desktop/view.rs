@@ -105,31 +105,33 @@ impl Desktop {
 
     fn show_header(&mut self, root: &mut Ui, enabled: bool) {
         let ctx = root.ctx().clone();
-        wiz_ui::Header::new(PRODUCT).show_inside(root, |bar| {
-            bar.leading(|ui| {
-                if ui
-                    .add_enabled(enabled, Button::primary(Icon::Plus, "New image"))
-                    .clicked()
-                {
-                    self.open_dialog(Dialog::image(self.settings.default_image_mib));
-                }
-                if ui
-                    .add_enabled(enabled, Button::quiet(Icon::Refresh, "Refresh drives"))
-                    .clicked()
-                {
-                    self.refresh(&ctx);
-                }
+        wiz_ui::Header::new(PRODUCT)
+            .window()
+            .show_inside(root, |bar| {
+                bar.leading(|ui| {
+                    if ui
+                        .add_enabled(enabled, Button::primary(Icon::Plus, "New image"))
+                        .clicked()
+                    {
+                        self.open_dialog(Dialog::image(self.settings.default_image_mib));
+                    }
+                    if ui
+                        .add_enabled(enabled, Button::quiet(Icon::Refresh, "Refresh drives"))
+                        .clicked()
+                    {
+                        self.refresh(&ctx);
+                    }
+                });
+                bar.trailing(|ui| {
+                    if ui
+                        .add_enabled(enabled, Button::quiet(Icon::Settings, "Settings"))
+                        .on_hover_text("Open Settings with Ctrl/⌘ + comma")
+                        .clicked()
+                    {
+                        self.settings.open();
+                    }
+                });
             });
-            bar.trailing(|ui| {
-                if ui
-                    .add_enabled(enabled, Button::quiet(Icon::Settings, "Settings"))
-                    .on_hover_text("Open Settings with Ctrl/⌘ + comma")
-                    .clicked()
-                {
-                    self.settings.open();
-                }
-            });
-        });
     }
 
     fn show_drives(&mut self, ui: &mut Ui, enabled: bool) {
