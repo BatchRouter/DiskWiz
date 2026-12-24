@@ -77,6 +77,22 @@ fn invalid_offsets_reserved_ranges_and_overflows_are_rejected() {
     assert!(plan.operations().is_empty());
 }
 
+#[test]
+fn a_partition_before_the_first_mib_can_be_resized() {
+    let mut disk = physical(PartitionTable::Mbr, false);
+    disk.logical_sector_size = 512;
+    disk.partitions[0].start_bytes = 63 * 512;
+    let id = disk.partitions[0].id.clone();
+    let size = disk.partitions[0].size_bytes;
+    let mut plan = Plan::new(disk).unwrap();
+    plan.stage(Operation::Resize {
+        partition_id: id,
+        size_bytes: size - 512,
+    })
+    .unwrap();
+    assert!(plan.stage(create(63 * 512, 512)).is_err());
+}
+
 fn physical(table: PartitionTable, mounted: bool) -> Disk {
     Disk {
         id: "synthetic-disk".into(),

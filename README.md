@@ -64,6 +64,8 @@ dwz list
 dwz list --json
 ```
 
+On Windows, listing drives can need administrator rights. DiskWiz says so when Windows refuses the request.
+
 For a scripted example, save the following as `operations.json` in a scratch directory.
 
 ```json

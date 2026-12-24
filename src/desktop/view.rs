@@ -426,7 +426,7 @@ impl Desktop {
                 "The drive layout changed. Undo queued changes to load the latest layout.",
             );
         } else if disk.read_only {
-            ui.colored_label(WARNING, "This drive reports write protection.");
+            ui.colored_label(WARNING, "Planning is disabled for this drive.");
         } else if disk.table == PartitionTable::Unknown {
             ui.colored_label(
                 WARNING,
