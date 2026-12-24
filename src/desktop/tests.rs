@@ -238,3 +238,42 @@ fn refresh_preserves_pending_changes_until_the_user_undoes_them() {
     assert!(!drive.stale());
     assert_eq!(drive.plan.disk(), &disk);
 }
+
+/// The header's buttons stay apart at every width.
+#[test]
+fn header_buttons_stay_apart() {
+    let ctx = Context::default();
+    wiz_ui::configure_product_local(&ctx, PRODUCT);
+    let mut app = Desktop::default();
+    for width in (590..=1300).step_by(5) {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(width as f32, 540.0),
+            )),
+            ..Default::default()
+        };
+        let _ = ctx.run_ui(input, |ui| app.show(ui));
+        let buttons: Vec<egui::Rect> = ctx.viewport(|viewport| {
+            let layers = viewport.prev_pass.widgets.layers();
+            layers
+                .flat_map(|(_, widgets)| widgets)
+                .filter(|widget| {
+                    widget.sense.senses_click()
+                        && !widget.sense.senses_drag()
+                        // The edges that resize the window are lower than any button.
+                        && widget.rect.height() > 20.0
+                        && widget.rect.bottom() < wiz_ui::header::HEIGHT
+                })
+                .map(|widget| widget.rect)
+                .collect()
+        });
+        assert!(buttons.len() >= 6, "{width}: {buttons:?}");
+        for (index, a) in buttons.iter().enumerate() {
+            for b in &buttons[index + 1..] {
+                let apart = !a.expand(0.9).intersects(b.expand(0.9));
+                assert!(apart, "{width}: {a:?} and {b:?}");
+            }
+        }
+    }
+}

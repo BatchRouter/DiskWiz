@@ -123,8 +123,12 @@ impl Desktop {
                     }
                 });
                 bar.trailing(|ui| {
+                    let mut settings = Button::quiet(Icon::Settings, "Settings");
+                    if ui.available_width() < 115.0 {
+                        settings = settings.icon_only();
+                    }
                     if ui
-                        .add_enabled(enabled, Button::quiet(Icon::Settings, "Settings"))
+                        .add_enabled(enabled, settings)
                         .on_hover_text("Open Settings with Ctrl/⌘ + comma")
                         .clicked()
                     {
