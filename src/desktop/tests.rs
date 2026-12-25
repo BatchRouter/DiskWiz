@@ -277,3 +277,35 @@ fn header_buttons_stay_apart() {
         }
     }
 }
+
+#[test]
+fn a_physical_drive_offers_bootwiz() {
+    let mut disk = Plan::new_image(64 * MIB).unwrap().disk().clone();
+    disk.id = "physical-fixture".into();
+    let ctx = Context::default();
+    ctx.enable_accesskit();
+    wiz_ui::configure_product_local(&ctx, PRODUCT);
+    let mut app = Desktop::default();
+    app.workspace.replace_inventory(Inventory {
+        disks: vec![disk],
+        warnings: vec![],
+    });
+    for width in [590.0, 849.0, 880.0, 1240.0] {
+        frame(&mut app, &ctx, width, vec![]);
+        let tree = frame(&mut app, &ctx, width, vec![]);
+        let mut last = bounds(&tree, "Make a USB stick");
+        assert!(
+            last.x0 >= 0.0 && last.x1 <= f64::from(width),
+            "{width}: {last:?}"
+        );
+        for label in ["Export plan", "Undo"] {
+            let rect = bounds(&tree, label);
+            let apart = rect.x1 <= last.x0
+                || rect.x0 >= last.x1
+                || rect.y1 <= last.y0
+                || rect.y0 >= last.y1;
+            assert!(apart, "{width}: {label} {rect:?} and {last:?}");
+            last = rect;
+        }
+    }
+}
