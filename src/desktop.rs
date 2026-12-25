@@ -1,3 +1,4 @@
+mod bootwiz;
 mod dialogs;
 #[cfg(test)]
 mod tests;

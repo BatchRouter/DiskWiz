@@ -9,7 +9,7 @@ use eframe::egui::{
 use wiz_ui::{Button, Icon};
 
 use super::dialogs::Dialog;
-use super::{Desktop, PRODUCT};
+use super::{Desktop, PRODUCT, bootwiz};
 
 const WARNING: Color32 = Color32::from_rgb(248, 194, 117);
 const ERROR: Color32 = Color32::from_rgb(255, 164, 169);
@@ -279,7 +279,7 @@ impl Desktop {
                             .workspace
                             .current()
                             .is_some_and(|drive| drive.plan.is_image());
-                        let reserved = if show_image { 460.0 } else { 295.0 };
+                        let reserved = if show_image { 460.0 } else { 480.0 };
                         let width = (ui.available_width() - reserved).max(0.0);
                         ui.allocate_ui_with_layout(
                             vec2(width, 32.0),
@@ -339,6 +339,7 @@ impl Desktop {
         let drive = self.workspace.current();
         let pending = drive.map_or(0, |drive| drive.plan.operations().len());
         let image = drive.is_some_and(|drive| drive.plan.is_image());
+        let physical = drive.is_some_and(|drive| !drive.plan.is_image());
         let export = drive.is_some_and(|drive| !drive.stale());
         let actions = if reversed { [2, 1, 0] } else { [0, 1, 2] };
         for action in actions {
@@ -365,6 +366,14 @@ impl Desktop {
                         .clicked() =>
                 {
                     self.choose_image_path()
+                }
+                2 if physical
+                    && ui
+                        .add_enabled(enabled, Button::secondary(Icon::Drive, "Make a USB stick"))
+                        .on_hover_text("Write Linux, Windows and other images with BootWiz")
+                        .clicked() =>
+                {
+                    bootwiz::open(ui.ctx())
                 }
                 _ => {}
             }
