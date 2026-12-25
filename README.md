@@ -22,10 +22,10 @@ scoop install https://raw.githubusercontent.com/BatchRouter/StartWiz/main/bucket
 **macOS Intel or Apple Silicon and Linux x64 · Terminal**
 
 ```sh
-installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/DiskWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.2.0
+installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/DiskWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.2.1
 ```
 
-The commands install v0.2.0 and verify the downloaded archives. Get an installer or portable package from [Releases](https://github.com/BatchRouter/DiskWiz/releases/tag/v0.2.0) if you prefer a manual download. The Windows location and shortcut below apply to the standalone installer.
+The commands install v0.2.1 and verify the downloaded archives. Get an installer or portable package from [Releases](https://github.com/BatchRouter/DiskWiz/releases/tag/v0.2.1) if you prefer a manual download. The Windows location and shortcut below apply to the standalone installer.
 
 <details>
 <summary>Standalone Windows installer and app locations</summary>
@@ -34,7 +34,7 @@ Download and run the standalone Windows installer from a folder where you can sa
 
 ```powershell
 Invoke-WebRequest 'https://batchrouter.github.io/DiskWiz/install.ps1' -UseBasicParsing -OutFile install.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.2.0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.2.1
 ```
 
 The Windows installer uses `%LOCALAPPDATA%\DiskWiz` and creates a Start Menu shortcut. Linux and macOS put both commands in `${XDG_BIN_HOME:-$HOME/.local/bin}`. The macOS installer places `DiskWiz.app` in `~/Applications`. Add the CLI directory to `PATH` and run `dwz --version` to verify it. Use `dwz desktop`, the Start Menu shortcut, or the macOS app bundle to launch the desktop editor. The Linux GUI needs OpenGL and an X11 or Wayland desktop session.
@@ -63,6 +63,8 @@ Use `dwz tui` to request the terminal editor explicitly, or `dwz desktop` for th
 dwz list
 dwz list --json
 ```
+
+On Windows, listing drives can need administrator rights. DiskWiz says so when Windows refuses the request.
 
 For a scripted example, save the following as `operations.json` in a scratch directory.
 

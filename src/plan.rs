@@ -322,7 +322,9 @@ fn validate_edit(
     let end = start
         .checked_add(size)
         .filter(|&end| {
-            start >= usable.start_bytes && end <= usable.end().expect("validated usable extent")
+            // A resize keeps its start, which older disks place before the first MiB.
+            (ignored.is_some() || start >= usable.start_bytes)
+                && end <= usable.end().expect("validated usable extent")
         })
         .ok_or_else(|| {
             DiskWizError::new(

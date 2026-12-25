@@ -105,31 +105,37 @@ impl Desktop {
 
     fn show_header(&mut self, root: &mut Ui, enabled: bool) {
         let ctx = root.ctx().clone();
-        wiz_ui::Header::new(PRODUCT).show_inside(root, |bar| {
-            bar.leading(|ui| {
-                if ui
-                    .add_enabled(enabled, Button::primary(Icon::Plus, "New image"))
-                    .clicked()
-                {
-                    self.open_dialog(Dialog::image(self.settings.default_image_mib));
-                }
-                if ui
-                    .add_enabled(enabled, Button::quiet(Icon::Refresh, "Refresh drives"))
-                    .clicked()
-                {
-                    self.refresh(&ctx);
-                }
+        wiz_ui::Header::new(PRODUCT)
+            .window()
+            .show_inside(root, |bar| {
+                bar.leading(|ui| {
+                    if ui
+                        .add_enabled(enabled, Button::primary(Icon::Plus, "New image"))
+                        .clicked()
+                    {
+                        self.open_dialog(Dialog::image(self.settings.default_image_mib));
+                    }
+                    if ui
+                        .add_enabled(enabled, Button::quiet(Icon::Refresh, "Refresh drives"))
+                        .clicked()
+                    {
+                        self.refresh(&ctx);
+                    }
+                });
+                bar.trailing(|ui| {
+                    let mut settings = Button::quiet(Icon::Settings, "Settings");
+                    if ui.available_width() < 115.0 {
+                        settings = settings.icon_only();
+                    }
+                    if ui
+                        .add_enabled(enabled, settings)
+                        .on_hover_text("Open Settings with Ctrl/⌘ + comma")
+                        .clicked()
+                    {
+                        self.settings.open();
+                    }
+                });
             });
-            bar.trailing(|ui| {
-                if ui
-                    .add_enabled(enabled, Button::quiet(Icon::Settings, "Settings"))
-                    .on_hover_text("Open Settings with Ctrl/⌘ + comma")
-                    .clicked()
-                {
-                    self.settings.open();
-                }
-            });
-        });
     }
 
     fn show_drives(&mut self, ui: &mut Ui, enabled: bool) {
@@ -426,7 +432,7 @@ impl Desktop {
                 "The drive layout changed. Undo queued changes to load the latest layout.",
             );
         } else if disk.read_only {
-            ui.colored_label(WARNING, "This drive reports write protection.");
+            ui.colored_label(WARNING, "Planning is disabled for this drive.");
         } else if disk.table == PartitionTable::Unknown {
             ui.colored_label(
                 WARNING,
