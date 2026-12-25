@@ -1,17 +1,22 @@
-"""Verify an interactive DiskWiz session and terminal restoration on Unix."""
+"""Uses the packaged terminal editor and expects a restored terminal. BuildWiz runs it."""
 
 import errno
-import fcntl
 import os
-import pty
 import select
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
-import termios
 import time
 from pathlib import Path
+
+if sys.platform == "win32":
+    sys.exit()  # Windows has no such terminal.
+
+import fcntl
+import pty
+import termios
 
 
 def resize(fd, columns, rows):
@@ -69,8 +74,12 @@ def smoke(binary, *args, env, terminate=False):
 
 
 if __name__ == "__main__":
-    binary = Path(sys.argv[1]).resolve()
     with tempfile.TemporaryDirectory(prefix="diskwiz-pty-") as temp:
+        binary = Path(temp) / "dwz"
+        with tarfile.open(sys.argv[1]) as archive:
+            inside = next(name for name in archive.getnames() if name.split("/")[-1] == "dwz")
+            binary.write_bytes(archive.extractfile(inside).read())
+        binary.chmod(0o755)
         env = os.environ | {"TERM": "xterm-256color", "XDG_CONFIG_HOME": temp}
         if sys.platform == "linux":
             fixture = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "linux-lsblk.json"

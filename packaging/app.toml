@@ -1,0 +1,35 @@
+# What BuildWiz needs to know about DiskWiz. All settings:
+# https://github.com/BatchRouter/BuildWiz#settings
+name = "DiskWiz"
+id = "com.batchrouter.DiskWiz"
+publisher = "BatchRouter <hello@batchrouter.com>"
+publisher-url = "https://batchrouter.com"
+git-libraries = ["BatchRouter/CoreWiz"]
+commands = ["dwz"]
+window = "diskwiz-desktop"
+# StartWiz, Scoop and the install scripts know the archives by these names.
+archives = "diskwiz-{version}-{target}"
+summary = "See how disks are laid out and plan partitions"
+description = """
+DiskWiz shows the partitions of your disks and tries changes in a fresh
+disk image, in a window or a terminal. It never writes to a real disk."""
+
+[linux]
+comment = "Inspect storage and plan partitions in disk images"
+categories = "System;Utility;"
+section = "utils"
+
+[macos]
+app-in-archive = true
+
+[windows]
+# Never change it: an update finds the installed copy by this id.
+id = "C16E6635-408A-4C51-9667-E65E70757967"
+
+[test]
+desktop-command = "diskwiz desktop"
+install = [
+    "cargo test --locked --release --target {target}",
+    "python3 packaging/check_terminal.py {archive}",
+]
+install-restores = ["windows"]
