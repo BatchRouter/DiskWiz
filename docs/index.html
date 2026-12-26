@@ -3,6 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#13171f">
+  <meta name="color-scheme" content="dark">
   <link rel="icon" href="assets/diskwiz.svg" type="image/svg+xml">
   <link rel="stylesheet" href="assets/product.css">
   <!-- wiz:assets -->
@@ -36,6 +38,7 @@
     "@type": "SoftwareApplication",
     "url": "https://batchrouter.github.io/DiskWiz/",
     "description": "Inspect disk layouts, plan GPT partitions, and write new disk images with DiskWiz on Windows, macOS and Linux.",
+    "softwareVersion": "0.2.0",
     "publisher": {
       "@type": "Organization",
       "name": "BatchRouter",
@@ -83,9 +86,10 @@
         <p>See how your disks are laid out, stage partition changes, and create a fresh GPT image. Use the interactive terminal editor or the desktop editor on Windows, macOS and Linux.</p>
         <div class="ewz-panel">
           <a class="button button-primary ewz-download" href="https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
-          <p class="ewz-platforms">Windows, macOS and Linux, on x64 and ARM64</p>
-          <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>. In StartWiz, tick DiskWiz and choose Install. You can also use a native download below.</p>
+          <p class="ewz-platforms">Windows and Linux on x64, macOS on x64 and ARM64</p>
+          <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>. This button gets StartWiz, because DiskWiz 0.2.0 has no .ewz file of its own. In StartWiz, tick DiskWiz and choose Install.</p>
           <p><a href="https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS">Installer SHA-256 checksums</a></p>
+          <p>Version 0.2.0</p>
         </div>
         <div class="actions">
           <a class="ewz-alternative" href="#install">Native installers</a>
@@ -158,51 +162,33 @@ dwz list --json</code></pre>
     </section>
     <section class="section" id="install" aria-labelledby="install-title">
       <h2 id="install-title">Install DiskWiz</h2>
-      <p>DiskWiz v0.2.1 has installers and portable builds for Windows, macOS and Linux. The installers verify the release archive against the SHA-256 manifest.</p>
-      <div class="ewz-panel">
-        <a class="button button-primary ewz-download" href="https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz">Download universal installer <span class="ewz-extension">.ewz</span></a>
-        <p class="ewz-platforms">Windows, macOS and Linux, on x64 and ARM64</p>
-        <p>Open the file with <a href="https://batchrouter.github.io/ExeWiz/">ExeWiz</a>. In StartWiz, tick DiskWiz and choose Install. You can also use a native download below.</p>
-        <p><a href="https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS">Installer SHA-256 checksums</a></p>
-      </div>
+      <p>DiskWiz v0.2.0 has portable files and install scripts for Windows, macOS and Linux. It has no setup program or system package. The scripts verify the release archive against the SHA-256 manifest.</p>
       <div class="install-grid">
         <article class="install-card">
           <h3>Windows</h3>
-          <p>Run in 64-bit PowerShell.</p>
-          <pre tabindex="0"><code>Invoke-WebRequest "https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/install.ps1" -OutFile install.ps1
-./install.ps1 v0.2.1</code></pre>
+          <p>Run in 64-bit PowerShell on x64.</p>
+          <pre data-wiz-copy tabindex="0"><code>&amp; ([scriptblock]::Create((irm https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.0/install.ps1))) v0.2.0</code></pre>
         </article>
         <article class="install-card">
           <h3>macOS and Linux</h3>
-          <p>Run in a POSIX shell with curl. macOS supports Intel and Apple Silicon. Linux packages target x64 and ARM64 with glibc.</p>
-          <pre tabindex="0"><code>curl -fLO https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/install.sh
-sh ./install.sh v0.2.1</code></pre>
+          <p>Run in a POSIX shell with curl. macOS supports Intel and Apple silicon. Linux files are for x64 with glibc.</p>
+          <pre data-wiz-copy tabindex="0"><code>curl -fsSL https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.0/install.sh | sh -s -- v0.2.0</code></pre>
         </article>
       </div>
-      <p>Add <code>%LOCALAPPDATA%\DiskWiz</code> on Windows or <code>${XDG_BIN_HOME:-$HOME/.local/bin}</code> on macOS and Linux to your <code>PATH</code> to use <code>dwz</code> by name. Run <code>dwz --version</code> after installing. The <code>diskwiz</code> command remains available. The macOS installer places the app in <code>~/Applications</code>.</p>
-      <h3 class="notes">Installers</h3>
-      <ul class="downloads" role="list">
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/DiskWiz-Setup.ewz">DiskWiz-Setup.ewz for every system, with ExeWiz</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-windows-x64-setup.exe">Windows x64 setup</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-windows-arm64-setup.exe">Windows ARM64 setup</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-macos-universal.dmg">macOS disk image</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-macos-universal.pkg">macOS package</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-linux-x64.deb">Linux x64 DEB</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-linux-x64.rpm">Linux x64 RPM</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-linux-arm64.deb">Linux ARM64 DEB</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-linux-arm64.rpm">Linux ARM64 RPM</a></li>
-      </ul>
+      <p>Add <code>%LOCALAPPDATA%\DiskWiz</code> on Windows or <code>${XDG_BIN_HOME:-$HOME/.local/bin}</code> on macOS and Linux to your <code>PATH</code> to use <code>dwz</code> by name. The <code>diskwiz</code> command remains available. The macOS installer places the app in <code>~/Applications</code>.</p>
+      <p>Check it with <code>dwz --version</code>.</p>
+      <p>The files are not signed by Microsoft or Apple, so Windows and macOS may warn when you open them.</p>
+      <div class="install-card">
+        <p>With <a href="https://scoop.sh/">Scoop</a> on Windows:</p>
+        <pre data-wiz-copy tabindex="0"><code>scoop install https://raw.githubusercontent.com/BatchRouter/StartWiz/main/bucket/diskwiz.json</code></pre>
+      </div>
       <h3 class="notes">Portable files</h3>
       <ul class="downloads" role="list">
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-0.2.1-x86_64-pc-windows-msvc.zip">Windows x64 ZIP</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-0.2.1-aarch64-pc-windows-msvc.zip">Windows ARM64 ZIP</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-0.2.1-x86_64-apple-darwin.tar.gz">macOS Intel tar.gz</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-0.2.1-aarch64-apple-darwin.tar.gz">macOS Apple Silicon tar.gz</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-0.2.1-x86_64-unknown-linux-gnu.tar.gz">Linux x64 tar.gz</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-0.2.1-aarch64-unknown-linux-gnu.tar.gz">Linux ARM64 tar.gz</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-linux-x64.AppImage">Linux x64 AppImage</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-linux-arm64.AppImage">Linux ARM64 AppImage</a></li>
-        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/SHA256SUMS">SHA256SUMS</a></li>
+        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.0/diskwiz-0.2.0-x86_64-pc-windows-msvc.zip">Windows x64 ZIP</a></li>
+        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.0/diskwiz-0.2.0-x86_64-apple-darwin.tar.gz">macOS Intel tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.0/diskwiz-0.2.0-aarch64-apple-darwin.tar.gz">macOS Apple silicon tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.0/diskwiz-0.2.0-x86_64-unknown-linux-gnu.tar.gz">Linux x64 tar.gz</a></li>
+        <li><a href="https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.0/SHA256SUMS">SHA256SUMS</a></li>
       </ul>
       <p>Open the Mac app bundle in Finder or use <code>dwz desktop</code> from the platform archive. To make changes, <a href="https://github.com/BatchRouter/DiskWiz#build-from-source">build DiskWiz from source</a>.</p>
     </section>
@@ -211,6 +197,11 @@ sh ./install.sh v0.2.1</code></pre>
       <p>The sample plan represents an 8 MiB partition inside a 32 MiB disposable image. Starting at 1 MiB leaves room for GPT metadata and aligns the partition.</p>
       <p>The verified output is a 33,554,432-byte file with a GPT signature. Formatting or mounting the new partition is a separate step.</p>
       <p class="notes"><a href="https://batchrouter.github.io/DocWiz/diskwiz/">DiskWiz documentation</a> <a href="https://github.com/BatchRouter/DiskWiz#research-and-benchmarks">Source verification</a></p>
+    </section>
+    <section class="section" aria-labelledby="related-title">
+      <h2 id="related-title">Goes well with</h2>
+      <p><a href="https://batchrouter.github.io/SpaceWiz/">SpaceWiz</a>: See what filled your disk and follow the biggest blocks down to the files.</p>
+      <p><a href="https://batchrouter.github.io/BenchWiz/">BenchWiz</a>: Measure how long commands take and how fast a disk is.</p>
     </section>
   </div>
 </main>
