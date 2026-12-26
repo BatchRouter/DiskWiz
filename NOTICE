@@ -5,3 +5,6 @@ DiskWiz is a BatchRouter project. https://batchrouter.com
 
 It uses the shared Wiz UI library from DesignWiz.
 https://github.com/BatchRouter/DesignWiz
+
+It uses small shared helpers from CoreWiz.
+https://github.com/BatchRouter/CoreWiz
