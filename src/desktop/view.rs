@@ -9,7 +9,7 @@ use eframe::egui::{
 use wiz_ui::{Button, Icon};
 
 use super::dialogs::Dialog;
-use super::{Desktop, PRODUCT};
+use super::{Desktop, PRODUCT, bootwiz};
 
 const WARNING: Color32 = Color32::from_rgb(248, 194, 117);
 const ERROR: Color32 = Color32::from_rgb(255, 164, 169);
@@ -105,31 +105,37 @@ impl Desktop {
 
     fn show_header(&mut self, root: &mut Ui, enabled: bool) {
         let ctx = root.ctx().clone();
-        wiz_ui::Header::new(PRODUCT).show_inside(root, |bar| {
-            bar.leading(|ui| {
-                if ui
-                    .add_enabled(enabled, Button::primary(Icon::Plus, "New image"))
-                    .clicked()
-                {
-                    self.open_dialog(Dialog::image(self.settings.default_image_mib));
-                }
-                if ui
-                    .add_enabled(enabled, Button::quiet(Icon::Refresh, "Refresh drives"))
-                    .clicked()
-                {
-                    self.refresh(&ctx);
-                }
+        wiz_ui::Header::new(PRODUCT)
+            .window()
+            .show_inside(root, |bar| {
+                bar.leading(|ui| {
+                    if ui
+                        .add_enabled(enabled, Button::primary(Icon::Plus, "New image"))
+                        .clicked()
+                    {
+                        self.open_dialog(Dialog::image(self.settings.default_image_mib));
+                    }
+                    if ui
+                        .add_enabled(enabled, Button::quiet(Icon::Refresh, "Refresh drives"))
+                        .clicked()
+                    {
+                        self.refresh(&ctx);
+                    }
+                });
+                bar.trailing(|ui| {
+                    let mut settings = Button::quiet(Icon::Settings, "Settings");
+                    if ui.available_width() < 115.0 {
+                        settings = settings.icon_only();
+                    }
+                    if ui
+                        .add_enabled(enabled, settings)
+                        .on_hover_text("Open Settings with Ctrl/⌘ + comma")
+                        .clicked()
+                    {
+                        self.settings.open();
+                    }
+                });
             });
-            bar.trailing(|ui| {
-                if ui
-                    .add_enabled(enabled, Button::quiet(Icon::Settings, "Settings"))
-                    .on_hover_text("Open Settings with Ctrl/⌘ + comma")
-                    .clicked()
-                {
-                    self.settings.open();
-                }
-            });
-        });
     }
 
     fn show_drives(&mut self, ui: &mut Ui, enabled: bool) {
@@ -273,7 +279,7 @@ impl Desktop {
                             .workspace
                             .current()
                             .is_some_and(|drive| drive.plan.is_image());
-                        let reserved = if show_image { 460.0 } else { 295.0 };
+                        let reserved = if show_image { 460.0 } else { 480.0 };
                         let width = (ui.available_width() - reserved).max(0.0);
                         ui.allocate_ui_with_layout(
                             vec2(width, 32.0),
@@ -333,6 +339,7 @@ impl Desktop {
         let drive = self.workspace.current();
         let pending = drive.map_or(0, |drive| drive.plan.operations().len());
         let image = drive.is_some_and(|drive| drive.plan.is_image());
+        let physical = drive.is_some_and(|drive| !drive.plan.is_image());
         let export = drive.is_some_and(|drive| !drive.stale());
         let actions = if reversed { [2, 1, 0] } else { [0, 1, 2] };
         for action in actions {
@@ -359,6 +366,14 @@ impl Desktop {
                         .clicked() =>
                 {
                     self.choose_image_path()
+                }
+                2 if physical
+                    && ui
+                        .add_enabled(enabled, Button::secondary(Icon::Drive, "Make a USB stick"))
+                        .on_hover_text("Write Linux, Windows and other images with BootWiz")
+                        .clicked() =>
+                {
+                    bootwiz::open(ui.ctx())
                 }
                 _ => {}
             }
@@ -426,7 +441,7 @@ impl Desktop {
                 "The drive layout changed. Undo queued changes to load the latest layout.",
             );
         } else if disk.read_only {
-            ui.colored_label(WARNING, "This drive reports write protection.");
+            ui.colored_label(WARNING, "Planning is disabled for this drive.");
         } else if disk.table == PartitionTable::Unknown {
             ui.colored_label(
                 WARNING,

@@ -1,3 +1,4 @@
+mod bootwiz;
 mod dialogs;
 #[cfg(test)]
 mod tests;
@@ -14,10 +15,10 @@ const PRODUCT: Product = Product::DiskWiz;
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
     let pixels: &[u8; 64 * 64 * 4] = include_bytes!("../assets/diskwiz.rgba");
-    eframe::run_native(
+    wiz_ui::start::run(
         "DiskWiz",
         eframe::NativeOptions {
-            viewport: egui::ViewportBuilder::default()
+            viewport: wiz_ui::frameless(egui::ViewportBuilder::default())
                 .with_icon(egui::IconData {
                     rgba: pixels.to_vec(),
                     width: 64,

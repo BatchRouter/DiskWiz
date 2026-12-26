@@ -1,0 +1,34 @@
+name: Build and release
+
+# The steps, packaging and package tests come from BuildWiz: https://github.com/BatchRouter/BuildWiz
+# packaging/app.toml holds what is different here. A version tag on main publishes the release.
+on:
+  pull_request:
+    branches: [dev, main]
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    uses: BatchRouter/BuildWiz/.github/workflows/app.yml@64209660e2d8ceac3487f9e97d9551bf88e9ceb2 # after v1.5.0
+    permissions:
+      actions: read
+      contents: write # Only the job that publishes a tag uses it.
+    with:
+      mac-files: ${{ vars.MAC_FILES }} # Our own Mac leaves its files there. Without the variable, GitHub's Macs build them.
+
+  # The name the branch rules of this repository ask for.
+  checks:
+    name: Native checks
+    needs: app
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULT" = success
+        env:
+          RESULT: ${{ needs.app.result }}
