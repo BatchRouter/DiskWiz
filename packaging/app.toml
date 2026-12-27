@@ -4,7 +4,7 @@ name = "DiskWiz"
 id = "com.batchrouter.DiskWiz"
 publisher = "BatchRouter <hello@batchrouter.com>"
 publisher-url = "https://batchrouter.com"
-git-libraries = ["BatchRouter/CoreWiz"]
+git-libraries = ["BatchRouter/CoreWiz", "BatchRouter/DesignWiz"]
 commands = ["dwz"]
 window = "diskwiz-desktop"
 # StartWiz, Scoop and the install scripts know the archives by these names.
@@ -25,6 +25,9 @@ app-in-archive = true
 [windows]
 # Never change it: an update finds the installed copy by this id.
 id = "C16E6635-408A-4C51-9667-E65E70757967"
+
+[install]
+website = true
 
 [test]
 desktop-command = "diskwiz desktop"
