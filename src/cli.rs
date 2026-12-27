@@ -5,6 +5,8 @@ use std::fs;
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use wiz_base::json_text::escape_controls;
+use wiz_base::terminal::escape;
 
 use crate::terminal;
 
@@ -125,7 +127,8 @@ fn run(cli: Cli, launcher: Launcher) -> Result<(), Box<dyn Error>> {
             if let Some(output) = output {
                 write_plan(&output, &plan)?;
             } else {
-                writeln!(io::stdout().lock(), "{}", plan.export_json()?)?;
+                let json = escape_controls(plan.export_json()?);
+                writeln!(io::stdout().lock(), "{json}")?;
             }
         }
         Some(Command::CreateImage {
@@ -177,8 +180,8 @@ fn load_plan(
 fn print_inventory(json: bool, output: &mut impl Write) -> Result<(), Box<dyn Error>> {
     let report = inventory()?;
     if json {
-        serde_json::to_writer_pretty(&mut *output, &report)?;
-        writeln!(output)?;
+        let json = escape_controls(serde_json::to_string_pretty(&report)?);
+        writeln!(output, "{json}")?;
         return Ok(());
     }
 
@@ -236,19 +239,7 @@ fn print_inventory(json: bool, output: &mut impl Write) -> Result<(), Box<dyn Er
 }
 
 pub(crate) fn terminal_text(value: &str) -> String {
-    use std::fmt::Write as _;
-    let mut output = String::new();
-    for ch in value.chars() {
-        if ch.is_control()
-            || matches!(ch, '\u{061c}' | '\u{200e}' | '\u{200f}' |
-            '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
-        {
-            let _ = write!(output, "{}", ch.escape_default());
-        } else {
-            output.push(ch);
-        }
-    }
-    output
+    escape(value, &[]).into_owned()
 }
 
 fn broken_pipe(error: &(dyn Error + 'static)) -> bool {
