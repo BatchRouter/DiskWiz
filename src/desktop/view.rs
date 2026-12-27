@@ -6,13 +6,12 @@ use eframe::egui::{
     self, Align, Align2, Color32, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, Ui, pos2,
     vec2,
 };
-use wiz_ui::{Button, Icon};
+use wiz_ui::{Button, Dropdown, Empty, Icon, Notice, card};
 
 use super::dialogs::Dialog;
 use super::{Desktop, PRODUCT, bootwiz};
 
 const WARNING: Color32 = Color32::from_rgb(248, 194, 117);
-const ERROR: Color32 = Color32::from_rgb(255, 164, 169);
 const FREE: Color32 = Color32::from_rgb(46, 61, 72);
 const RESERVED: Color32 = Color32::from_rgb(69, 73, 91);
 const BLUE: Color32 = Color32::from_rgb(48, 96, 142);
@@ -44,15 +43,6 @@ fn region_color(region: &Region<'_>) -> Color32 {
             }
         }
     }
-}
-
-fn card(ui: &Ui) -> Frame {
-    let palette = wiz_ui::palette(ui.ctx());
-    Frame::new()
-        .fill(palette.panel)
-        .stroke(Stroke::new(1.0_f32, palette.line))
-        .corner_radius(10)
-        .inner_margin(Margin::same(13))
 }
 
 fn heading(ui: &mut Ui, title: &str, size: f32) {
@@ -205,40 +195,37 @@ impl Desktop {
 
     fn show_chooser(&mut self, ui: &mut Ui, enabled: bool) {
         ui.horizontal(|ui| {
-            let Some(drive) = self.workspace.current() else {
+            if self.workspace.current().is_none() {
                 self.show_warnings(ui);
                 return;
-            };
-            let title = format!(
-                "{} · {}",
-                drive.label(),
-                bytes(drive.plan.disk().size_bytes)
-            );
+            }
+            let width = ui.available_width().min(330.0);
+            let drives: Vec<(Option<String>, String)> = self
+                .workspace
+                .drives
+                .iter()
+                .map(|drive| {
+                    let disk = drive.plan.disk();
+                    let label = if drive.plan.is_image() {
+                        format!("{} · {}", drive.label(), bytes(disk.size_bytes))
+                    } else {
+                        format!(
+                            "{} · {} · {}",
+                            drive.label(),
+                            disk.id,
+                            bytes(disk.size_bytes)
+                        )
+                    };
+                    (Some(drive.key.clone()), label)
+                })
+                .collect();
+            let options: Vec<(Option<String>, &str)> = drives
+                .iter()
+                .map(|(key, label)| (key.clone(), label.as_str()))
+                .collect();
             ui.add_enabled_ui(enabled, |ui| {
-                egui::ComboBox::from_id_salt("diskwiz-drive-chooser")
-                    .selected_text(title)
-                    .width(ui.available_width().min(330.0))
-                    .truncate()
-                    .show_ui(ui, |ui| {
-                        for drive in &self.workspace.drives {
-                            let disk = drive.plan.disk();
-                            let label = if drive.plan.is_image() {
-                                format!("{} · {}", drive.label(), bytes(disk.size_bytes))
-                            } else {
-                                format!(
-                                    "{} · {} · {}",
-                                    drive.label(),
-                                    disk.id,
-                                    bytes(disk.size_bytes)
-                                )
-                            };
-                            ui.selectable_value(
-                                &mut self.workspace.current,
-                                Some(drive.key.clone()),
-                                label,
-                            );
-                        }
-                    });
+                let current = &mut self.workspace.current;
+                ui.add(Dropdown::new("Drive", current, &options).width(width));
             });
             self.show_warnings(ui);
         });
@@ -315,15 +302,27 @@ impl Desktop {
             ui.spinner();
             ui.label(job.label);
         } else if let Some(notice) = &self.workspace.notice {
-            ui.add(
-                egui::Label::new(RichText::new(&notice.message).color(if notice.error {
-                    ERROR
-                } else {
-                    palette.accent
-                }))
-                .truncate(),
-            )
-            .on_hover_text(&notice.message);
+            if notice.error {
+                // A long one scrolls, so that a low window keeps its contents.
+                let room = ui.ctx().content_rect().height() * 0.25;
+                ui.vertical(|ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("diskwiz-error")
+                        .max_height(room)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| {
+                            let _ = Notice::error(&notice.message).show(ui);
+                        });
+                });
+            } else {
+                // Good news stays a line: a box would hide the partition buttons
+                // in the smallest window.
+                ui.add(
+                    egui::Label::new(RichText::new(&notice.message).color(palette.accent))
+                        .truncate(),
+                )
+                .on_hover_text(&notice.message);
+            }
         } else if self
             .workspace
             .current()
@@ -382,29 +381,25 @@ impl Desktop {
 
     fn show_workspace(&mut self, ui: &mut Ui, enabled: bool) {
         let Some(drive) = self.workspace.current() else {
-            card(ui).show(ui, |ui| {
-                ui.set_min_width(ui.available_width());
-                heading(
-                    ui,
-                    if self.workspace.job.is_some() {
-                        "Reading drives"
-                    } else {
-                        "No drive selected"
-                    },
-                    24.0,
-                );
-                muted(
-                    ui,
-                    "Choose a physical drive or create a blank GPT image plan.",
-                );
-                ui.add_space(6.0);
-                if ui
-                    .add_enabled(enabled, Button::secondary(Icon::Plus, "New disk image"))
-                    .clicked()
-                {
-                    self.open_dialog(Dialog::image(self.settings.default_image_mib));
-                }
-            });
+            let reading = self.workspace.job.is_some();
+            let title = if reading {
+                "Reading drives"
+            } else {
+                "No drive selected"
+            };
+            let mut empty = Empty::new(
+                Icon::Drive,
+                title,
+                "Choose a physical drive or create a blank GPT image plan.",
+            )
+            .button("New disk image");
+            if reading {
+                empty = empty.loading();
+            }
+            let create = ui.add_enabled_ui(enabled, |ui| empty.show(ui)).inner;
+            if create.is_some_and(|button| button.clicked()) {
+                self.open_dialog(Dialog::image(self.settings.default_image_mib));
+            }
             return;
         };
         let disk = drive.plan.disk();
@@ -431,31 +426,28 @@ impl Desktop {
             ),
         );
         if drive.disconnected {
-            ui.colored_label(
-                WARNING,
+            let _ = Notice::warning(
                 "The drive is disconnected. Undo queued changes to remove this plan.",
-            );
+            )
+            .show(ui);
         } else if drive.stale() {
-            ui.colored_label(
-                WARNING,
+            let _ = Notice::warning(
                 "The drive layout changed. Undo queued changes to load the latest layout.",
-            );
+            )
+            .show(ui);
         } else if disk.read_only {
-            ui.colored_label(WARNING, "Planning is disabled for this drive.");
+            let _ = Notice::warning("Planning is disabled for this drive.").show(ui);
         } else if disk.table == PartitionTable::Unknown {
-            ui.colored_label(
-                WARNING,
+            let _ = Notice::warning(
                 "The partition table is unavailable. Planning requires GPT or MBR geometry.",
-            );
+            )
+            .show(ui);
         }
         ui.add_space(9.0);
         let layout = regions(&drive.plan);
         let mut selected = drive.selected.clone();
         let mut dialog = None;
-        card(ui).show(ui, |ui| {
-            ui.set_min_width(ui.available_width());
-            heading(ui, "Partition map", 18.0);
-            ui.add_space(5.0);
+        card(ui, Some("Partition map"), |ui| {
             disk_map(
                 ui,
                 disk.size_bytes,
@@ -685,10 +677,7 @@ fn show_table(
     enabled: bool,
 ) {
     let palette = wiz_ui::palette(ui.ctx());
-    card(ui).show(ui, |ui| {
-        ui.set_min_width(ui.available_width());
-        heading(ui, "Partitions", 18.0);
-        ui.add_space(4.0);
+    card(ui, Some("Partitions"), |ui| {
         let spacing = ui.spacing().item_spacing;
         let name_width = (ui.available_width() - 208.0 - 3.0 * spacing.x).max(85.0);
         egui::Grid::new("diskwiz-partition-table")
@@ -757,10 +746,7 @@ fn show_inspector(
     regions: &[Region<'_>],
     selected: Option<&Selection>,
 ) {
-    card(ui).show(ui, |ui| {
-        ui.set_min_width(ui.available_width());
-        heading(ui, "Region details", 18.0);
-        ui.add_space(5.0);
+    card(ui, Some("Region details"), |ui| {
         let Some(region) = regions
             .iter()
             .find(|region| Some(&region.selection) == selected)
@@ -796,10 +782,9 @@ fn show_inspector(
 }
 
 fn show_queue(ui: &mut Ui, drive: &Drive) {
-    card(ui).show(ui, |ui| {
-        ui.set_min_width(ui.available_width());
-        let operations = drive.plan.operations();
-        heading(ui, &format!("Queued changes ({})", operations.len()), 18.0);
+    let operations = drive.plan.operations();
+    let title = format!("Queued changes ({})", operations.len());
+    card(ui, Some(&title), |ui| {
         if operations.is_empty() {
             muted(ui, "Select a region to plan a partition change.");
         }
