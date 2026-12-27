@@ -96,10 +96,13 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Inventory, DiskWizError> {
             partitions: Vec::new(),
         };
 
-        if device.is_in_use() || device.children.iter().any(|child| child.kind != "part") {
-            disk.read_only = true;
-        }
         let mut reasons = Vec::new();
+        if device.ro {
+            reasons.push("the drive reports write protection");
+        }
+        if device.is_in_use() || device.children.iter().any(|child| child.kind != "part") {
+            reasons.push("the whole disk is mounted or used by LVM, RAID or encryption");
+        }
         if disk.size_bytes == 0 || disk.logical_sector_size == 0 {
             reasons.push("disk size or sector size is unavailable");
         }
@@ -172,7 +175,14 @@ fn is_extended(partition_type: Option<&str>) -> bool {
 fn protected_type(partition_type: Option<&str>, filesystem: Option<&str>) -> bool {
     matches!(
         filesystem,
-        Some("swap" | "crypto_LUKS" | "LVM2_member" | "linux_raid_member" | "BitLocker")
+        Some(
+            "swap"
+                | "crypto_LUKS"
+                | "LVM2_member"
+                | "linux_raid_member"
+                | "BitLocker"
+                | "zfs_member"
+        )
     ) || partition_type.is_none_or(|value| {
         matches!(
             value.to_ascii_lowercase().as_str(),
@@ -204,5 +214,24 @@ mod tests {
         assert!(!disk.partitions[1].protected);
         assert!(disk.partitions[2].protected);
         assert_eq!(disk.partitions[2].mount_points, vec!["/fixture"]);
+    }
+
+    #[test]
+    fn a_zfs_pool_member_is_protected() {
+        assert!(protected_type(
+            Some("6a898cc3-1dd2-11b2-99a6-080020736631"),
+            Some("zfs_member")
+        ));
+    }
+
+    #[test]
+    fn a_disk_held_by_lvm_says_why_planning_is_off() {
+        let report = parse(
+            br#"{"blockdevices":[{"name":"/dev/synth0","type":"disk","size":33554432,
+                "log-sec":512,"children":[{"name":"/dev/mapper/synth","type":"lvm"}]}]}"#,
+        )
+        .unwrap();
+        assert!(report.disks[0].read_only);
+        assert!(report.warnings[0].contains("LVM"));
     }
 }

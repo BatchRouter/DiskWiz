@@ -378,7 +378,7 @@ fn drive_state(drive: &Drive) -> &'static str {
     } else if drive.stale() {
         "Layout changed · Undo to refresh"
     } else if drive.plan.disk().read_only {
-        "Drive reports write protection"
+        "Planning disabled for this drive"
     } else if drive.plan.disk().table == PartitionTable::Unknown {
         "Unknown partition table · Planning disabled"
     } else if drive.plan.is_image() {

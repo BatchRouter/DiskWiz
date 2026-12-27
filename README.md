@@ -6,7 +6,7 @@
 
 **[Download the universal installer for DiskWiz (.ewz)](https://github.com/BatchRouter/StartWiz/releases/latest/download/StartWiz-Setup.ewz)**
 
-Windows x64 · macOS Intel and Apple Silicon · Linux x64.
+Windows, macOS and Linux, on x64 and ARM64.
 
 Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). In StartWiz, tick DiskWiz and choose Install. You can also use a native download below. [Installer SHA-256 checksums](https://github.com/BatchRouter/StartWiz/releases/latest/download/SHA256SUMS)
 
@@ -19,13 +19,13 @@ Open the file with [ExeWiz](https://batchrouter.github.io/ExeWiz/). In StartWiz,
 scoop install https://raw.githubusercontent.com/BatchRouter/StartWiz/main/bucket/diskwiz.json
 ```
 
-**macOS Intel or Apple Silicon and Linux x64 · Terminal**
+**macOS and Linux · Terminal**
 
 ```sh
-installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/DiskWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.2.0
+installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/DiskWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.2.1
 ```
 
-The commands install v0.2.0 and verify the downloaded archives. Get an installer or portable package from [Releases](https://github.com/BatchRouter/DiskWiz/releases/tag/v0.2.0) if you prefer a manual download. The Windows location and shortcut below apply to the standalone installer.
+The commands install v0.2.1 and verify the downloaded archives. The Windows location and shortcut below apply to the standalone installer.
 
 <details>
 <summary>Standalone Windows installer and app locations</summary>
@@ -34,12 +34,25 @@ Download and run the standalone Windows installer from a folder where you can sa
 
 ```powershell
 Invoke-WebRequest 'https://batchrouter.github.io/DiskWiz/install.ps1' -UseBasicParsing -OutFile install.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.2.0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.2.1
 ```
 
 The Windows installer uses `%LOCALAPPDATA%\DiskWiz` and creates a Start Menu shortcut. Linux and macOS put both commands in `${XDG_BIN_HOME:-$HOME/.local/bin}`. The macOS installer places `DiskWiz.app` in `~/Applications`. Add the CLI directory to `PATH` and run `dwz --version` to verify it. Use `dwz desktop`, the Start Menu shortcut, or the macOS app bundle to launch the desktop editor. The Linux GUI needs OpenGL and an X11 or Wayland desktop session.
 
 </details>
+
+### Downloads
+
+| System | Installer | Without installing |
+| --- | --- | --- |
+| Every system, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [DiskWiz-Setup.ewz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/DiskWiz-Setup.ewz) |  |
+| Windows x64 | [Setup](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-0.2.1-x86_64-pc-windows-msvc.zip) |
+| Windows ARM64 | [Setup](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-0.2.1-aarch64-pc-windows-msvc.zip) |
+| macOS 11 or later | [Disk image](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-macos-universal.dmg), [Package](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-macos-universal.pkg) | [Apple silicon](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-0.2.1-aarch64-apple-darwin.tar.gz), [Intel](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-0.2.1-x86_64-apple-darwin.tar.gz) |
+| Linux x64 | [DEB](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-linux-x64.deb), [RPM](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-linux-x64.AppImage), [tar.gz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-0.2.1-x86_64-unknown-linux-gnu.tar.gz) |
+| Linux ARM64 | [DEB](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-linux-arm64.deb), [RPM](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-linux-arm64.rpm) | [AppImage](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-linux-arm64.AppImage), [tar.gz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/diskwiz-0.2.1-aarch64-unknown-linux-gnu.tar.gz) |
+
+The Windows setup, DEB and RPM put DiskWiz in the app menu and `dwz` on your `PATH`. On macOS every file has the app, and the package also puts the commands on your `PATH`. [SHA256SUMS](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.1/SHA256SUMS) lists the checksum of every file. The programs are not signed by Microsoft or Apple, so your system can warn when you open one. On Linux you need glibc 2.35 or later and OpenGL.
 
 [Website](https://batchrouter.github.io/DiskWiz/) · [Downloads](https://github.com/BatchRouter/DiskWiz/releases) · [Docs](https://batchrouter.github.io/DocWiz/diskwiz/) · [Contribute](CONTRIBUTING.md)
 
@@ -64,6 +77,8 @@ dwz list
 dwz list --json
 ```
 
+On Windows, listing drives can need administrator rights. DiskWiz says so when Windows refuses the request.
+
 For a scripted example, save the following as `operations.json` in a scratch directory.
 
 ```json
@@ -84,6 +99,7 @@ Both editors follow the palette selected in [ShellWiz](https://github.com/BatchR
 - Inspect detected disks and partition layout with read-only disk inventory.
 - Stage GPT partition create, delete, and resize operations in a plan. Both editors can undo staged changes and export them as JSON.
 - Validate a plan and create a fresh GPT image file. DiskWiz preserves existing files and opens physical disk layouts in read-only mode. New partitions contain space for a filesystem.
+- Open [BootWiz](https://github.com/BatchRouter/BootWiz) from a physical drive with **Make a USB stick**, to write a Linux or Windows image to a stick.
 
 The [DiskWiz guide](https://batchrouter.github.io/DocWiz/diskwiz/) covers CLI syntax and platform behavior.
 
@@ -93,7 +109,7 @@ The quick start produced a 33,554,432-byte file with a valid GPT signature. The 
 
 ## Build from source
 
-Use stable Rust and your platform's native build tools. The [native release workflow](.github/workflows/native-release.yml) lists the Mesa, X11, and Wayland packages used by the Ubuntu desktop build. Build and verify from this repository.
+Use stable Rust and your platform's native build tools. [BuildWiz](https://github.com/BatchRouter/BuildWiz/blob/main/scripts/app.py) lists the Mesa, X11, and Wayland packages used by the Ubuntu desktop build as `LINUX_BUILD`. Build and verify from this repository.
 
 ```sh
 cargo build --locked --release
@@ -103,6 +119,8 @@ cargo test --locked
 ```
 
 To build both commands with the TUI and scripted subcommands, with no GUI dependencies, run `cargo build --locked --release --no-default-features`.
+
+To see changes in the window while you write them, use [live mode](https://github.com/BatchRouter/CoreWiz/blob/dev/AI/instructions/live.md) from CoreWiz.
 
 ## The Wiz family
 

@@ -12,6 +12,7 @@ foreach ($disk in @(Get-Disk)) {
         default { 'unknown' }
     }
     $locked = [bool]($disk.IsReadOnly -or $disk.IsOffline)
+    if ($locked) { $warnings.Add("$id is offline or write protected.") }
     $partitionRows = [System.Collections.Generic.List[object]]::new()
     if ([uint32]$disk.NumberOfPartitions -gt 0) {
         try {
@@ -41,6 +42,8 @@ foreach ($disk in @(Get-Disk)) {
                     if ($mbrType -in @(5, 15, 133)) {
                         $locked = $true
                         $warnings.Add("$id contains an unsupported MBR extended layout.")
+                        # The container covers its logical partitions, which would read as an overlap.
+                        continue
                     }
                 }
                 $partitionRows.Add([ordered]@{

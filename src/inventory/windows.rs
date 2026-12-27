@@ -23,8 +23,19 @@ pub(super) fn read() -> Result<Inventory, DiskWizError> {
                 include_str!("windows_inventory.ps1"),
             ]),
         "Windows Storage inventory",
-    )?;
+    )
+    .map_err(explain)?;
     parse(&output)
+}
+
+/// Windows leaves the error category untranslated, so it can be matched in any language.
+fn explain(error: DiskWizError) -> DiskWizError {
+    if !error.to_string().contains("PermissionDenied") {
+        return error;
+    }
+    DiskWizError::new(
+        "Windows did not allow DiskWiz to read the drive list. Run DiskWiz as administrator, then refresh.",
+    )
 }
 
 pub(super) fn parse(bytes: &[u8]) -> Result<Inventory, DiskWizError> {
@@ -68,5 +79,13 @@ mod tests {
         assert_eq!(disk.partitions[1].start_bytes, 1_099_511_627_776);
         assert!(disk.partitions[0].protected);
         assert!(disk.partitions[1].protected);
+    }
+
+    #[test]
+    fn a_refused_drive_query_asks_for_administrator_rights() {
+        let denied = DiskWizError::new("CategoryInfo : PermissionDenied: (MSFT_Disk) [Get-Disk]");
+        assert!(explain(denied).to_string().contains("administrator"));
+        let other = explain(DiskWizError::new("Invalid class"));
+        assert_eq!(other.to_string(), "Invalid class");
     }
 }
