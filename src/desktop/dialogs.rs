@@ -2,9 +2,9 @@ use std::path::PathBuf;
 
 use crate::Operation;
 use crate::workspace::{DEFAULT_IMAGE_MIB, MIB, bytes, default_partition_size};
-use eframe::egui::{self, Context, Ui, vec2};
-use wiz_ui::settings::{SettingsPage, SettingsState, settings_card, settings_view};
-use wiz_ui::{Button, Icon};
+use eframe::egui::{self, Context, Ui};
+use wiz_ui::settings::{SettingsPage, SettingsState, SettingsWindow, settings_card, settings_view};
+use wiz_ui::{Dropdown, Icon};
 
 use super::Desktop;
 
@@ -16,14 +16,6 @@ enum Unit {
 }
 
 impl Unit {
-    fn label(self) -> &'static str {
-        match self {
-            Self::Bytes => "bytes",
-            Self::MiB => "MiB",
-            Self::GiB => "GiB",
-        }
-    }
-
     fn bytes(self) -> u64 {
         match self {
             Self::Bytes => 1,
@@ -67,14 +59,12 @@ impl Size {
         ui.horizontal_wrapped(|ui| {
             ui.label("Size");
             ui.add(wiz_ui::text_edit(ui, &mut self.value).desired_width(108.0));
-            egui::ComboBox::from_id_salt("diskwiz-size-unit")
-                .width(65.0)
-                .selected_text(self.unit.label())
-                .show_ui(ui, |ui| {
-                    for unit in [Unit::MiB, Unit::GiB, Unit::Bytes] {
-                        ui.selectable_value(&mut self.unit, unit, unit.label());
-                    }
-                });
+            let units = [
+                (Unit::MiB, "MiB"),
+                (Unit::GiB, "GiB"),
+                (Unit::Bytes, "bytes"),
+            ];
+            ui.add(Dropdown::new("Unit", &mut self.unit, &units));
         });
     }
 }
@@ -254,43 +244,34 @@ impl Desktop {
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
-        let width = (ctx.content_rect().width() - 56.0).clamp(0.0, 478.0);
         let drive_size = self
             .workspace
             .current()
             .map(|drive| drive.plan.disk().size_bytes);
-        let modal = egui::Modal::new(egui::Id::new("diskwiz-plan-dialog"))
-            .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(egui::Margin::same(18)))
-            .show(ctx, |ui| {
-                ui.set_width(width);
-                ui.label(wiz_ui::fonts::heading(ctx, dialog.title()).size(22.0));
-                ui.add_space(5.0);
-                dialog.show(ui, drive_size);
-                if let Some(error) = &self.dialog_error {
-                    ui.colored_label(egui::Color32::from_rgb(255, 155, 158), error);
-                }
-                ui.add_space(12.0);
-                let (icon, label) = dialog.action();
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let submit = ui.add(Button::primary(icon, label)).clicked();
-                    let cancel = ui.button("Cancel").clicked();
-                    (submit, cancel)
-                })
-                .inner
-            });
-        let (submit, cancel) = modal.inner;
-        if cancel || modal.should_close() {
-            self.dialog_error = None;
-            return;
+        let (icon, label) = dialog.action();
+        let title = dialog.title();
+        let error = self.dialog_error.clone();
+        let mut question = wiz_ui::Dialog::new(title, "")
+            .yes(label)
+            .icon(icon)
+            .error(error.as_deref());
+        // It takes the partition out of the plan.
+        if matches!(dialog, Dialog::Delete { .. }) {
+            question = question.danger();
         }
-        if submit {
-            match dialog.submit(self, ctx) {
+        match question.show_with(ctx, |ui| dialog.show(ui, drive_size)) {
+            Some(false) => {
+                self.dialog_error = None;
+                return;
+            }
+            Some(true) => match dialog.submit(self, ctx) {
                 Ok(()) => {
                     self.dialog_error = None;
                     return;
                 }
                 Err(error) => self.dialog_error = Some(error),
-            }
+            },
+            None => {}
         }
         self.dialog = Some(dialog);
     }
@@ -332,55 +313,32 @@ impl Settings {
 
     pub(super) fn show(&mut self, ctx: &Context) {
         let Some(nav) = &mut self.window else { return };
-        let size = (ctx.content_rect().size() - vec2(56.0, 56.0))
-            .min(vec2(880.0, 640.0))
-            .max(egui::Vec2::ZERO);
-        let modal = egui::Modal::new(egui::Id::new("diskwiz-settings"))
-            .frame(egui::Frame::popup(&ctx.global_style()).inner_margin(egui::Margin::same(18)))
-            .show(ctx, |ui| {
-                ui.set_width(size.x);
-                ui.set_height(size.y);
-                let close = ui
-                    .horizontal(|ui| {
-                        ui.label(wiz_ui::fonts::heading(ctx, "Settings").size(22.0));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add(wiz_ui::Button::quiet(wiz_ui::Icon::Close, "Close"))
-                                .clicked()
-                        })
-                        .inner
-                    })
-                    .inner;
-                ui.add_space(6.0);
-                settings_view(ui, nav, SETTINGS_PAGES, |ui, page| match page {
-                    "display" => settings_card(
-                        ui,
-                        "Region labels",
-                        Some("Labels appear in map segments large enough to fit them."),
-                        |ui| {
-                            wiz_ui::checkbox(
-                                ui,
-                                &mut self.show_map_labels,
-                                "Show partition labels",
-                            );
-                        },
-                    ),
-                    "images" => settings_card(
-                        ui,
-                        "New image capacity",
-                        Some("Initial size for a new image draft in this session."),
-                        |ui| {
-                            ui.add(
-                                egui::DragValue::new(&mut self.default_image_mib)
-                                    .range(2..=u64::MAX / MIB)
-                                    .suffix(" MiB"),
-                            );
-                        },
-                    ),
-                    _ => {}
-                });
-                close
+        let close = SettingsWindow::new().show(ctx, |ui| {
+            settings_view(ui, nav, SETTINGS_PAGES, |ui, page| match page {
+                "display" => settings_card(
+                    ui,
+                    "Region labels",
+                    Some("Labels appear in map segments large enough to fit them."),
+                    |ui| {
+                        wiz_ui::checkbox(ui, &mut self.show_map_labels, "Show partition labels");
+                    },
+                ),
+                "images" => settings_card(
+                    ui,
+                    "New image capacity",
+                    Some("Initial size for a new image draft in this session."),
+                    |ui| {
+                        ui.add(
+                            egui::DragValue::new(&mut self.default_image_mib)
+                                .range(2..=u64::MAX / MIB)
+                                .suffix(" MiB"),
+                        );
+                    },
+                ),
+                _ => {}
             });
-        if modal.inner || modal.should_close() {
+        });
+        if close {
             self.window = None;
         }
     }
