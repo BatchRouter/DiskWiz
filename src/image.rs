@@ -1,8 +1,8 @@
 use crate::plan::{GPT_ENTRIES, GPT_ENTRY_SIZE, gpt_table_sectors};
 use crate::{DiskWizError, Plan};
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use uuid::Uuid;
 
 const SECTOR: usize = 512;
@@ -10,9 +10,7 @@ const BASIC_DATA: Uuid = Uuid::from_u128(0xebd0a0a2_b9e5_4433_87c0_68b6b72699c7)
 
 pub fn write_plan(path: &Path, plan: &Plan) -> Result<(), DiskWizError> {
     let json = plan.export_json()?;
-    let mut file = new_output(path, "json")?;
-    let result = writeln!(file, "{json}").and_then(|()| file.sync_all());
-    finish_write(result, path)
+    create_output(path, "json", |file| writeln!(file, "{json}"))
 }
 
 pub fn create_image(path: &Path, plan: &Plan) -> Result<(), DiskWizError> {
@@ -58,18 +56,15 @@ pub fn create_image(path: &Path, plan: &Plan) -> Result<(), DiskWizError> {
     let primary = layout.header(1, last_lba, primary_table_lba);
     let backup = layout.header(last_lba, 1, backup_table_lba);
     let mbr = protective_mbr(last_lba);
-    let mut file = new_output(path, "img")?;
-    let result = (|| {
+    create_output(path, "img", |file| {
         file.set_len(disk.size_bytes)?;
         file.write_all(&mbr)?;
         file.write_all(&primary)?;
         file.write_all(entries)?;
         file.seek(SeekFrom::Start(backup_table_lba * sector))?;
         file.write_all(entries)?;
-        file.write_all(&backup)?;
-        file.sync_all()
-    })();
-    finish_write(result, path)
+        file.write_all(&backup)
+    })
 }
 
 struct HeaderLayout {
@@ -112,7 +107,8 @@ fn protective_mbr(last_lba: u64) -> [u8; SECTOR] {
     record
 }
 
-fn new_output(path: &Path, expected_extension: &str) -> Result<File, DiskWizError> {
+/// Where a new output file may be made: a regular file with the expected extension.
+fn new_output(path: &Path, expected_extension: &str) -> Result<PathBuf, DiskWizError> {
     let Some(extension) = path.extension() else {
         return Err(DiskWizError::new(format!(
             "Output must be a new .{expected_extension} file"
@@ -146,21 +142,18 @@ fn new_output(path: &Path, expected_extension: &str) -> Result<File, DiskWizErro
     let name = path
         .file_name()
         .ok_or_else(|| DiskWizError::new("Output requires a file name"))?;
-    let destination = folder.join(name);
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(destination)
-        .map_err(|error| DiskWizError::new(format!("Couldn't create {}: {error}", path.display())))
+    Ok(folder.join(name))
 }
 
-fn finish_write(result: io::Result<()>, path: &Path) -> Result<(), DiskWizError> {
-    result.map_err(|error| {
-        DiskWizError::new(format!(
-            "Writing {} failed and may have left an incomplete new file: {error}",
-            path.display()
-        ))
-    })
+/// Saves a new file whole or not at all, and never over another one.
+fn create_output(
+    path: &Path,
+    expected_extension: &str,
+    write: impl FnOnce(&mut File) -> io::Result<()>,
+) -> Result<(), DiskWizError> {
+    let destination = new_output(path, expected_extension)?;
+    wiz_base::save::create_with(&destination, write)
+        .map_err(|error| DiskWizError::new(format!("Couldn't create {}: {error}", path.display())))
 }
 
 #[cfg(windows)]
