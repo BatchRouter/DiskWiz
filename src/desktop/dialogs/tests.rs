@@ -436,7 +436,11 @@ fn review_wraps_the_actual_path_and_defaults_to_cancel_in_both_themes() {
 #[test]
 fn compact_review_pages_partitions_without_hiding_destination_or_warnings() {
     let output = tempfile::tempdir().unwrap();
-    let path = output.path().join("layout.img");
+    // Reproduce a long temporary path and a different canonical destination
+    // on every platform, including runners that do not use a /private alias.
+    let nested = output.path().join("temporary-directory");
+    std::fs::create_dir(&nested).unwrap();
+    let path = nested.join("..").join("partition-layout-for-review.img");
     for light in [false, true] {
         let ctx = context(light);
         let mut app = Desktop::default();
@@ -459,13 +463,16 @@ fn compact_review_pages_partitions_without_hiding_destination_or_warnings() {
             );
             let warning = bounds(
                 tree,
-                "The image contains the planned partitions without filesystems or data. Physical drives stay unchanged.",
+                "No filesystems or data are copied. Physical drives stay unchanged.",
             );
             let row = bounds(tree, last);
             let write = bounds(tree, "Write new image");
             assert!(destination.y0 >= 0.0 && destination.y1 <= guarantee.y0);
             assert!(guarantee.y1 <= warning.y0 && warning.y1 <= row.y0);
-            assert!(row.y1 <= write.y0 && write.y1 <= 470.0);
+            assert!(
+                row.y1 <= write.y0 && write.y1 <= 470.0,
+                "row {row:?}, write {write:?}"
+            );
         };
         bounds(&tree, "1.  Boot  ·  1.0 MiB");
         check(&tree, "2.  Data  ·  2.0 MiB");

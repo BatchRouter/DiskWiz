@@ -159,11 +159,19 @@ impl ImageReview {
             count => format!("{count} partitions"),
         };
         let size = self.layout.size_bytes;
-        ui.label(fonts::heading(
-            ui.ctx(),
-            format!("{} · GPT · {partitions}", self.label),
-        ));
-        ui.label(format!("Image size  ·  {} ({size} bytes)", bytes(size)));
+        // A temporary folder can have a longer canonical path on another OS.
+        // Keep both paths readable and pagination above the fixed actions.
+        let short = ui.ctx().content_rect().height() < 600.0;
+        if short {
+            ui.spacing_mut().item_spacing.y = 3.0;
+        }
+        ui.horizontal_wrapped(|ui| {
+            ui.label(fonts::heading(
+                ui.ctx(),
+                format!("{} · GPT · {partitions}", self.label),
+            ));
+            ui.label(format!("Image size  ·  {} ({size} bytes)", bytes(size)));
+        });
         ui.label(format!(
             "Usable for partitions  ·  {}   /   Free at destination  ·  {}",
             bytes(self.usable),
@@ -173,7 +181,7 @@ impl ImageReview {
             "{} usable bytes in the image\n{} available bytes at review",
             self.usable, self.available
         ));
-        card(ui, None, |ui| {
+        let destination = |ui: &mut Ui| {
             ui.label(fonts::heading(ui.ctx(), "New file"));
             ui.add(
                 egui::Label::new(self.path.display().to_string())
@@ -189,9 +197,23 @@ impl ImageReview {
                         .selectable(true),
                 );
             }
-        });
+        };
+        if short {
+            let palette = wiz_ui::palette(ui.ctx());
+            egui::Frame::new()
+                .inner_margin(6)
+                .corner_radius(6)
+                .fill(palette.panel)
+                .stroke(egui::Stroke::new(1.0_f32, palette.line))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    destination(ui);
+                });
+        } else {
+            card(ui, None, destination);
+        }
         ui.label("GPT verification is automatic. Existing files are never replaced.");
-        ui.label("The image contains the planned partitions without filesystems or data. Physical drives stay unchanged.");
+        ui.label("No filesystems or data are copied. Physical drives stay unchanged.");
         self.show_partitions(ui);
     }
 
