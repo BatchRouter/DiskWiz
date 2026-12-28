@@ -10,8 +10,17 @@ pub(crate) const MIB: u64 = 1 << 20;
 pub(crate) const DEFAULT_IMAGE_MIB: u64 = 512;
 
 pub(crate) fn output_extension(mut path: PathBuf, extension: &str) -> PathBuf {
-    if path.extension().is_none() {
-        path.set_extension(extension);
+    // Keep directory syntax intact for the output validator. set_extension
+    // would silently turn "backups/" or "backups/." into "backups.img".
+    if path.extension().is_none()
+        && let Some(name) = path.file_name()
+        && path
+            .as_os_str()
+            .as_encoded_bytes()
+            .ends_with(name.as_encoded_bytes())
+    {
+        path.as_mut_os_string().push(".");
+        path.as_mut_os_string().push(extension);
     }
     path
 }
@@ -269,16 +278,23 @@ impl Workspace {
                 .find(|region| matches!(region.selection, Selection::Free(_)))
                 .map(|region| region.selection.clone());
         }
+        // A prior export, image write or creation hint describes the old layout.
+        self.notice = None;
         Ok(())
     }
 
     pub(crate) fn undo(&mut self) {
-        let Some(drive) = self.current_mut() else {
+        let Some(drive) = self
+            .drives
+            .iter_mut()
+            .find(|drive| Some(&drive.key) == self.current.as_ref())
+        else {
             return;
         };
         if !drive.plan.undo() {
             return;
         }
+        self.notice = None;
         if drive.plan.operations().is_empty() {
             if let Some(new_disk) = drive.changed.take() {
                 let key = drive.key.clone();
@@ -320,13 +336,34 @@ impl Workspace {
     }
 
     pub(crate) fn write_image(&mut self, path: PathBuf, wake: impl FnOnce() + Send + 'static) {
+        self.start_image_write(path, wake, create_image);
+    }
+
+    #[cfg(feature = "desktop")]
+    pub(crate) fn write_reviewed_image(
+        &mut self,
+        path: PathBuf,
+        resolved: PathBuf,
+        wake: impl FnOnce() + Send + 'static,
+    ) {
+        self.start_image_write(path, wake, move |path, plan| {
+            crate::image::create_reviewed_image(path, plan, &resolved)
+        });
+    }
+
+    fn start_image_write(
+        &mut self,
+        path: PathBuf,
+        wake: impl FnOnce() + Send + 'static,
+        write: impl FnOnce(&Path, &Plan) -> Result<(), crate::DiskWizError> + Send + 'static,
+    ) {
         if self.job.is_none()
             && let Some(drive) = self.current().filter(|drive| drive.plan.is_image())
         {
             let plan = drive.plan.clone();
             self.notice = None;
             self.start_job(wake, "Writing disk image", true, move || {
-                let result = create_image(&path, &plan)
+                let result = write(&path, &plan)
                     .map(|()| path)
                     .map_err(|error| error.to_string());
                 JobResult::Image(result)
@@ -505,4 +542,42 @@ pub(crate) fn max_partition_size(partition: &Partition, regions: &[Region<'_>]) 
 pub(crate) fn default_partition_size(extent: u64) -> u64 {
     let aligned = (extent / MIB) * MIB;
     if aligned > 0 { aligned } else { extent }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn editor_extensions_do_not_convert_directory_paths_to_files() {
+        for path in ["backups/", "backups/.", "dir/../", ".", ""] {
+            assert_eq!(output_extension(path.into(), "img").as_os_str(), path);
+        }
+        assert_eq!(
+            output_extension("draft".into(), "img"),
+            Path::new("draft.img")
+        );
+        assert_eq!(
+            output_extension("plan.JSON".into(), "json"),
+            Path::new("plan.JSON")
+        );
+    }
+
+    #[test]
+    fn notices_follow_the_layout_they_describe() {
+        let mut workspace = Workspace::default();
+        workspace.new_image(16 * MIB).unwrap();
+        assert!(workspace.notice.is_some());
+        workspace
+            .stage(Operation::Create {
+                start_bytes: MIB,
+                size_bytes: MIB,
+                name: "Data".into(),
+            })
+            .unwrap();
+        assert!(workspace.notice.is_none());
+        workspace.notify("Plan exported", false);
+        workspace.undo();
+        assert!(workspace.notice.is_none());
+    }
 }

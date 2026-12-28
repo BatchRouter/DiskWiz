@@ -1,12 +1,15 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use crate::Operation;
-use crate::workspace::{DEFAULT_IMAGE_MIB, MIB, bytes, default_partition_size};
+use crate::workspace::{DEFAULT_IMAGE_MIB, Drive, MIB, bytes, default_partition_size};
+use crate::{Disk, Operation};
 use eframe::egui::{self, Context, Ui};
 use wiz_ui::settings::{SettingsPage, SettingsState, SettingsWindow, settings_card, settings_view};
-use wiz_ui::{Dropdown, Icon};
+use wiz_ui::{Button, Dropdown, Icon, card, fonts};
 
 use super::Desktop;
+
+#[cfg(test)]
+mod tests;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Unit {
@@ -55,16 +58,25 @@ impl Size {
             .ok_or_else(|| "Enter a positive whole number that fits in the selected unit.".into())
     }
 
-    fn show(&mut self, ui: &mut Ui) {
+    fn show(&mut self, ui: &mut Ui, maximum: Option<u64>) {
         ui.horizontal_wrapped(|ui| {
-            ui.label("Size");
-            ui.add(wiz_ui::text_edit(ui, &mut self.value).desired_width(108.0));
+            let label = ui.label("Size");
+            ui.add(wiz_ui::text_edit(ui, &mut self.value).desired_width(178.0))
+                .labelled_by(label.id);
             let units = [
                 (Unit::MiB, "MiB"),
                 (Unit::GiB, "GiB"),
                 (Unit::Bytes, "bytes"),
             ];
             ui.add(Dropdown::new("Unit", &mut self.unit, &units));
+            if let Some(maximum) = maximum
+                && ui
+                    .add(Button::quiet(Icon::Plus, "Use max"))
+                    .on_hover_text(format!("Use all {maximum} available bytes"))
+                    .clicked()
+            {
+                *self = Self::new(maximum);
+            }
         });
     }
 }
@@ -91,9 +103,69 @@ pub(super) enum Dialog {
         name: String,
         size: u64,
     },
-    WriteImage {
-        path: PathBuf,
-    },
+    WriteImage(Box<ImageReview>),
+}
+
+/// Keep the draft and the precise file name that were presented for approval.
+pub(super) struct ImageReview {
+    path: PathBuf,
+    resolved: PathBuf,
+    key: String,
+    label: String,
+    layout: Disk,
+}
+
+impl ImageReview {
+    /// Hide only the Windows extended-length prefix. Keep the original
+    /// canonical path intact for the writer's destination check.
+    fn resolved_for_display(&self) -> &Path {
+        #[cfg(windows)]
+        if let Some(local) = self
+            .resolved
+            .to_str()
+            .and_then(|path| path.strip_prefix(r"\\?\"))
+        {
+            return Path::new(local);
+        }
+        &self.resolved
+    }
+
+    fn show(&self, ui: &mut Ui) {
+        let partitions = match self.layout.partitions.len() {
+            0 => "No partitions".to_owned(),
+            1 => "1 partition".to_owned(),
+            count => format!("{count} partitions"),
+        };
+        let size = self.layout.size_bytes;
+        ui.label(fonts::heading(
+            ui.ctx(),
+            format!("{} · GPT · {partitions}", self.label),
+        ));
+        ui.label(format!("Image size  ·  {} ({size} bytes)", bytes(size)));
+        ui.label("Creates an empty image with this layout. No data is copied, no partitions are formatted and physical drives stay unchanged.");
+        card(ui, None, |ui| {
+            ui.label(fonts::heading(ui.ctx(), "New file"));
+            ui.add(
+                egui::Label::new(self.path.display().to_string())
+                    .wrap()
+                    .selectable(true),
+            );
+            let resolved = self.resolved_for_display();
+            if resolved != self.path {
+                ui.label(fonts::heading(ui.ctx(), "Resolved destination"));
+                ui.add(
+                    egui::Label::new(resolved.display().to_string())
+                        .wrap()
+                        .selectable(true),
+                );
+            }
+        });
+        ui.weak("Existing files will never be replaced.");
+    }
+
+    fn matches(&self, drive: &Drive) -> bool {
+        drive.plan.is_image() && drive.key == self.key && drive.plan.disk() == &self.layout
+    }
 }
 
 impl Dialog {
@@ -122,13 +194,28 @@ impl Dialog {
         }
     }
 
+    pub(super) fn write_image(drive: &Drive, path: PathBuf) -> Result<Self, String> {
+        if !drive.plan.is_image() {
+            return Err("Choose an image draft first.".into());
+        }
+        let resolved =
+            crate::image::check_image_output(&path).map_err(|error| error.to_string())?;
+        Ok(Self::WriteImage(Box::new(ImageReview {
+            path,
+            resolved,
+            key: drive.key.clone(),
+            label: drive.label(),
+            layout: drive.plan.disk().clone(),
+        })))
+    }
+
     fn title(&self) -> &'static str {
         match self {
             Self::NewImage { .. } => "New disk image",
             Self::Create { .. } => "New partition",
             Self::Resize { .. } => "Resize partition boundary",
             Self::Delete { .. } => "Queue partition deletion",
-            Self::WriteImage { .. } => "Write a new image",
+            Self::WriteImage(_) => "Review disk image",
         }
     }
 
@@ -138,16 +225,25 @@ impl Dialog {
             Self::Create { .. } => (Icon::Plus, "Queue creation"),
             Self::Resize { .. } => (Icon::Edit, "Queue resize"),
             Self::Delete { .. } => (Icon::Trash, "Queue deletion"),
-            Self::WriteImage { .. } => (Icon::Drive, "Write new image"),
+            Self::WriteImage(_) => (Icon::Drive, "Write new image"),
         }
     }
 
-    fn show(&mut self, ui: &mut Ui, drive_size: Option<u64>) {
+    fn show(&mut self, ui: &mut Ui, drive: Option<&Drive>) {
+        if let Some(drive) = drive
+            && matches!(
+                self,
+                Self::Create { .. } | Self::Resize { .. } | Self::Delete { .. }
+            )
+        {
+            let target = format!("{} · {} plan", drive.label(), drive.plan.disk().table);
+            ui.add(egui::Label::new(fonts::heading(ui.ctx(), target)).wrap());
+        }
         match self {
             Self::NewImage { capacity } => {
-                ui.label("Plan partitions for a blank GPT image. The draft stays in memory until you write it to a new file.");
-                ui.add_space(5.0);
-                capacity.show(ui);
+                ui.label("Start a blank GPT layout in memory. You’ll choose a file when you’re ready to write the image.");
+                capacity.show(ui, None);
+                ui.weak("Minimum 2 MiB. Byte values must be multiples of 512.");
             }
             Self::Create {
                 name,
@@ -155,14 +251,18 @@ impl Dialog {
                 extent,
                 size,
             } => {
-                ui.label(format!("{} available at {}", bytes(*extent), bytes(*start)));
-                ui.add_space(5.0);
+                ui.label(format!(
+                    "{} available starting at {}",
+                    bytes(*extent),
+                    bytes(*start)
+                ));
                 ui.add(
                     wiz_ui::text_edit(ui, name)
                         .hint_text("Partition name (optional)")
                         .desired_width(f32::INFINITY),
                 );
-                size.show(ui);
+                size.show(ui, Some(*extent));
+                ui.weak("This adds a partition to the plan only. No filesystem will be created.");
             }
             Self::Resize {
                 name,
@@ -171,31 +271,26 @@ impl Dialog {
                 size,
                 ..
             } => {
+                ui.add(egui::Label::new(name.as_str()).wrap());
                 ui.label(format!(
-                    "{name} · {} · Partition-table geometry",
-                    bytes(*old_size)
+                    "Current {}  ·  Maximum {}",
+                    bytes(*old_size),
+                    bytes(*maximum)
                 ));
-                ui.weak(format!("Contiguous capacity {}", bytes(*maximum)));
-                ui.add_space(5.0);
-                size.show(ui);
+                size.show(ui, Some(*maximum));
+                ui.weak("Only the planned boundary changes. Filesystems and data stay untouched.");
             }
             Self::Delete { name, size, .. } => {
-                ui.label(format!(
-                    "Remove {name} ({}) from the planned layout?",
-                    bytes(*size)
-                ));
-                ui.weak("You can undo this queued operation.");
+                ui.add(
+                    egui::Label::new(format!(
+                        "Remove {name} ({}) from the planned layout?",
+                        bytes(*size)
+                    ))
+                    .wrap(),
+                );
+                ui.weak("The space becomes unallocated in this plan. No data is erased. You can undo this change.");
             }
-            Self::WriteImage { path } => {
-                if let Some(size) = drive_size {
-                    ui.label(format!(
-                        "Write the planned GPT layout to a new {} disk image.",
-                        bytes(size)
-                    ));
-                }
-                ui.add(egui::Label::new(path.display().to_string()).truncate())
-                    .on_hover_text(path.display().to_string());
-            }
+            Self::WriteImage(review) => review.show(ui),
         }
     }
 
@@ -224,10 +319,25 @@ impl Dialog {
             Self::Delete { id, .. } => app.workspace.stage(Operation::Delete {
                 partition_id: id.clone(),
             }),
-            Self::WriteImage { path } => {
+            Self::WriteImage(review) => {
+                if app.workspace.job.is_some() {
+                    return Err("Wait for the current task to finish.".into());
+                }
+                if !app
+                    .workspace
+                    .current()
+                    .is_some_and(|drive| review.matches(drive))
+                {
+                    return Err(
+                        "The draft changed. Cancel and review the current image again.".into(),
+                    );
+                }
                 let ctx = ctx.clone();
-                app.workspace
-                    .write_image(path.clone(), move || ctx.request_repaint());
+                app.workspace.write_reviewed_image(
+                    review.path.clone(),
+                    review.resolved.clone(),
+                    move || ctx.request_repaint(),
+                );
                 Ok(())
             }
         }
@@ -244,22 +354,20 @@ impl Desktop {
         let Some(mut dialog) = self.dialog.take() else {
             return;
         };
-        let drive_size = self
-            .workspace
-            .current()
-            .map(|drive| drive.plan.disk().size_bytes);
+        let drive = self.workspace.current();
         let (icon, label) = dialog.action();
         let title = dialog.title();
         let error = self.dialog_error.clone();
         let mut question = wiz_ui::Dialog::new(title, "")
+            .width(440.0)
             .yes(label)
             .icon(icon)
             .error(error.as_deref());
-        // It takes the partition out of the plan.
-        if matches!(dialog, Dialog::Delete { .. }) {
+        // Keep focus on Cancel. Enter from the file picker must never confirm a write.
+        if matches!(dialog, Dialog::Delete { .. } | Dialog::WriteImage(_)) {
             question = question.danger();
         }
-        match question.show_with(ctx, |ui| dialog.show(ui, drive_size)) {
+        match question.show_with(ctx, |ui| dialog.show(ui, drive)) {
             Some(false) => {
                 self.dialog_error = None;
                 return;
@@ -330,7 +438,7 @@ impl Settings {
                     |ui| {
                         ui.add(
                             egui::DragValue::new(&mut self.default_image_mib)
-                                .range(2..=u64::MAX / MIB)
+                                .range(2..=i64::MAX as u64 / MIB)
                                 .suffix(" MiB"),
                         );
                     },

@@ -70,22 +70,23 @@ impl Desktop {
     }
 
     fn choose_image_path(&mut self) {
-        if !self
+        let Some(drive) = self
             .workspace
             .current()
-            .is_some_and(|drive| drive.plan.is_image())
-        {
+            .filter(|drive| drive.plan.is_image())
+        else {
             return;
-        }
+        };
         if let Some(path) = rfd::FileDialog::new()
-            .set_title("Write a new GPT disk image")
+            .set_title("Choose a new image file for review")
             .add_filter("Disk image", &["img"])
             .set_file_name("diskwiz.img")
             .save_file()
         {
-            self.open_dialog(Dialog::WriteImage {
-                path: output_extension(path, "img"),
-            });
+            match Dialog::write_image(drive, output_extension(path, "img")) {
+                Ok(dialog) => self.open_dialog(dialog),
+                Err(error) => self.workspace.notify(error, true),
+            }
         }
     }
 }

@@ -1,4 +1,4 @@
-use super::{Disk, Inventory, Partition, PartitionTable, ordered};
+use super::{Inventory, Partition, PartitionTable, ordered};
 use crate::DiskWizError;
 
 #[cfg(target_os = "windows")]
@@ -44,21 +44,22 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Inventory, DiskWizError> {
             "Couldn't decode Windows Storage inventory: {error}"
         ))
     })?;
-    for Disk {
-        partitions,
-        table,
-        read_only,
-        ..
-    } in &mut inventory.disks
-    {
-        if *table == PartitionTable::Unknown && !partitions.is_empty() {
-            *read_only = true;
+    for disk in &mut inventory.disks {
+        if crate::plan::is_whole_device_volume(disk) {
+            disk.read_only = true;
+            disk.partitions[0].protected = true;
+            inventory.warnings.push(format!(
+                "Windows reports {} as a whole-device volume. DiskWiz shows it read-only.",
+                disk.id
+            ));
+        } else if disk.table == PartitionTable::Unknown && !disk.partitions.is_empty() {
+            disk.read_only = true;
         }
         for Partition {
             mount_points,
             protected,
             ..
-        } in partitions
+        } in &mut disk.partitions
         {
             *protected |= !mount_points.is_empty();
         }
@@ -70,6 +71,69 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Inventory, DiskWizError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{Operation, Plan};
+
+    #[test]
+    fn whole_device_mbr_volumes_are_visible_for_inspection_only() {
+        let report = parse(
+            br#"{
+            "disks": [{
+                "id": "disk-9", "name": "Synthetic", "size_bytes": 16777216,
+                "logical_sector_size": 512, "table": "mbr", "read_only": false,
+                "partitions": [{
+                    "id": "p1", "name": "Volume", "start_bytes": 0, "size_bytes": 16777216,
+                    "filesystem": "FAT", "mount_points": [], "protected": false
+                }]
+            }], "warnings": []
+        }"#,
+        )
+        .unwrap();
+        let disk = &report.disks[0];
+        assert_eq!(disk.table, PartitionTable::Mbr);
+        assert!(disk.read_only && disk.partitions[0].protected);
+        assert!(
+            report
+                .warnings
+                .iter()
+                .any(|message| message.contains("disk-9"))
+        );
+        let mut plan = Plan::new(disk.clone()).unwrap();
+        assert!(plan.usable_extent().is_none());
+        assert!(plan.free_extents().is_empty());
+        for operation in [
+            Operation::Create {
+                start_bytes: 1048576,
+                size_bytes: 512,
+                name: "test".into(),
+            },
+            Operation::Delete {
+                partition_id: "p1".into(),
+            },
+            Operation::Resize {
+                partition_id: "p1".into(),
+                size_bytes: 512,
+            },
+        ] {
+            assert!(plan.stage(operation).is_err());
+        }
+        assert!(plan.operations().is_empty());
+        let export: serde_json::Value = serde_json::from_str(&plan.export_json().unwrap()).unwrap();
+        assert_eq!(export["target"], "physical");
+        assert_eq!(export["projected"], serde_json::to_value(disk).unwrap());
+
+        let mut invalid = disk.clone();
+        invalid.read_only = false;
+        assert!(Plan::new(invalid).is_err());
+        let mut invalid = disk.clone();
+        invalid.partitions[0].protected = false;
+        assert!(Plan::new(invalid).is_err());
+        let mut invalid = disk.clone();
+        invalid.partitions[0].size_bytes -= 512;
+        assert!(Plan::new(invalid).is_err());
+        let mut invalid = disk.clone();
+        invalid.table = PartitionTable::Gpt;
+        assert!(Plan::new(invalid).is_err());
+    }
 
     #[test]
     fn large_windows_offsets_round_trip_and_mounted_partitions_are_protected() {

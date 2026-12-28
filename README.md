@@ -98,10 +98,11 @@ dwz create-image --output demo.img --image-size 33554432 --operations operations
 
 Both editors follow the palette selected in [ShellWiz](https://github.com/BatchRouter/ShellWiz) under **Personalization → Themes**. Changes apply while the app is open. Without a shared preference, or with **Use each app’s original colors** enabled, DiskWiz uses its own palette.
 
-- Inspect detected disks and partition layout with read-only disk inventory.
+- Inspect physical drives in read-only mode. Select a region in the desktop map or click anywhere in its table row to see its size, sector range and protection status.
 - Stage GPT partition create, delete, and resize operations in a plan. Both editors can undo staged changes and export them as JSON.
-- Validate a plan and create a fresh GPT image file. DiskWiz preserves existing files and opens physical disk layouts in read-only mode. New partitions contain space for a filesystem.
-- Open [BootWiz](https://github.com/BatchRouter/BootWiz) from a physical drive with **Make a USB stick**, to write a Linux or Windows image to a stick.
+- Select **New image** to start a blank GPT draft. Before writing, review the destination, exact image size and partition count. The image contains the layout only. DiskWiz does not format filesystems or copy data from physical drives.
+- Save images and JSON plans under new names. If the destination already exists or the filesystem cannot safely publish a new file without replacing another one, DiskWiz stops the save.
+- Select **Open BootWiz** on a physical drive to launch [BootWiz](https://github.com/BatchRouter/BootWiz) or open its installation page. DiskWiz does not pass the selected drive or issue a USB write.
 
 The [DiskWiz guide](https://batchrouter.github.io/DocWiz/diskwiz/) covers CLI syntax and platform behavior.
 

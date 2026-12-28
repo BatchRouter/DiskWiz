@@ -170,6 +170,14 @@ impl Plan {
     }
 }
 
+// Windows can report an entire volume as a single MBR partition at byte zero.
+// It has no separate partition table space available for planning.
+pub(crate) fn is_whole_device_volume(disk: &Disk) -> bool {
+    disk.table == PartitionTable::Mbr
+        && disk.size_bytes > 0
+        && matches!(disk.partitions.as_slice(), [part] if part.start_bytes == 0 && part.size_bytes == disk.size_bytes)
+}
+
 fn validate_disk(disk: &Disk) -> Result<(), DiskWizError> {
     let sector = u64::from(disk.logical_sector_size);
     if !(512..=65536).contains(&sector)
@@ -181,13 +189,22 @@ fn validate_disk(disk: &Disk) -> Result<(), DiskWizError> {
             "Disk size or logical sector size is unavailable or invalid",
         ));
     }
-    let mut previous_end = sector;
+    // Resizes preserve legacy starts before 1 MiB. Check the actual minimum
+    // GPT metadata reservations here, before accepting any such partition.
+    let (mut previous_end, disk_end) = if disk.table == PartitionTable::Gpt {
+        gpt_bounds(disk)
+            .ok_or_else(|| DiskWizError::new("Disk is too small for both GPT copies"))?
+    } else if disk.read_only && is_whole_device_volume(disk) && disk.partitions[0].protected {
+        (0, disk.size_bytes)
+    } else {
+        (sector, disk.size_bytes)
+    };
     let mut ids = HashSet::new();
     for partition in &disk.partitions {
         let end = Extent::from(partition)
             .end()
-            .filter(|&end| end <= disk.size_bytes)
-            .ok_or_else(|| DiskWizError::new("A partition extends beyond the disk"))?;
+            .filter(|&end| end <= disk_end)
+            .ok_or_else(|| DiskWizError::new("A partition extends beyond the usable disk area"))?;
         if partition.size_bytes == 0
             || partition.start_bytes < previous_end
             || !partition.start_bytes.is_multiple_of(sector)
@@ -208,12 +225,19 @@ pub(crate) fn gpt_table_sectors(sector: u64) -> u64 {
     ((GPT_ENTRIES * GPT_ENTRY_SIZE) as u64).div_ceil(sector)
 }
 
+fn gpt_bounds(disk: &Disk) -> Option<(u64, u64)> {
+    let sector = u64::from(disk.logical_sector_size);
+    let copy_bytes = (gpt_table_sectors(sector) + 1) * sector;
+    let start = sector + copy_bytes; // protective MBR, header, and entries
+    let end = disk.size_bytes.checked_sub(copy_bytes)?;
+    (start < end).then_some((start, end))
+}
+
 fn usable_extent(disk: &Disk) -> Option<Extent> {
     let sector = u64::from(disk.logical_sector_size);
     let end = match disk.table {
-        PartitionTable::Gpt => disk
-            .size_bytes
-            .checked_sub((gpt_table_sectors(sector) + 1) * sector)?,
+        PartitionTable::Gpt => gpt_bounds(disk)?.1,
+        PartitionTable::Mbr if is_whole_device_volume(disk) => return None,
         PartitionTable::Mbr => disk.size_bytes.min((u64::from(u32::MAX) + 1) * sector),
         PartitionTable::Unknown => return None,
     };
