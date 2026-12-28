@@ -97,6 +97,8 @@ dwz inspect demo.img --json
 
 ## Features
 
+In builds with DesignWiz 0.9 or later, settings groups have borders by default. To hide them in DiskWiz and other compatible Wiz apps, turn off **Show settings borders** in [ShellWiz](https://batchrouter.github.io/ShellWiz/) under **Themes**.
+
 Both editors follow the palette selected in [ShellWiz](https://github.com/BatchRouter/ShellWiz) under **Personalization → Themes**. Changes apply while the app is open. Without a shared preference, or with **Use each app’s original colors** enabled, DiskWiz uses its own palette.
 
 - Inspect drives by model, connection and media type when the OS provides them. Selecting a partition shows its sector range, why it is protected and what blocks growth to its right. **Expand map** makes small regions easier to select. Expanded widths are illustrative.
