@@ -49,7 +49,17 @@ pub struct Plan {
     original: Disk,
     projected: Disk,
     operations: Vec<Operation>,
-    image: bool,
+    undone: Vec<Operation>,
+    target: Target,
+    inspected_usable: Option<Extent>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Target {
+    Physical,
+    Image,
+    InspectedImage,
 }
 
 impl Plan {
@@ -61,7 +71,9 @@ impl Plan {
             original: disk.clone(),
             projected: disk,
             operations: Vec::new(),
-            image: false,
+            undone: Vec::new(),
+            target: Target::Physical,
+            inspected_usable: None,
         })
     }
 
@@ -74,14 +86,47 @@ impl Plan {
         let mut plan = Self::new(Disk {
             id: "image".into(),
             name: "New GPT image".into(),
+            model: None,
+            media_type: None,
+            bus: None,
             size_bytes,
             logical_sector_size: 512,
             table: PartitionTable::Gpt,
             read_only: false,
             partitions: Vec::new(),
         })?;
-        plan.image = true;
+        plan.target = Target::Image;
         Ok(plan)
+    }
+
+    pub(crate) fn inspected(mut disk: Disk, usable: Option<Extent>) -> Result<Self, DiskWizError> {
+        disk.read_only = true;
+        let mut plan = Self::new(disk)?;
+        plan.target = Target::InspectedImage;
+        // The parser validated these exact LBAs against both GPT copies. A
+        // read-only snapshot must not apply new-image alignment assumptions.
+        plan.inspected_usable = usable;
+        Ok(plan)
+    }
+
+    pub(crate) fn is_inspected(&self) -> bool {
+        self.target == Target::InspectedImage
+    }
+
+    pub fn original(&self) -> &Disk {
+        &self.original
+    }
+
+    /// The initial layout with no pending operations or redo history.
+    pub fn original_plan(&self) -> Self {
+        Self {
+            original: self.original.clone(),
+            projected: self.original.clone(),
+            operations: Vec::new(),
+            undone: Vec::new(),
+            target: self.target,
+            inspected_usable: self.inspected_usable,
+        }
     }
 
     pub fn disk(&self) -> &Disk {
@@ -93,13 +138,14 @@ impl Plan {
     }
 
     pub fn is_image(&self) -> bool {
-        self.image
+        self.target == Target::Image
     }
 
     /// The head and tail reservations are deliberately conservative on physical disks.
     /// The exact header boundaries for a new image are defined by DiskWiz.
     pub fn usable_extent(&self) -> Option<Extent> {
-        usable_extent(&self.projected)
+        self.inspected_usable
+            .or_else(|| usable_extent(&self.projected))
     }
 
     pub fn free_extents(&self) -> Vec<Extent> {
@@ -134,13 +180,15 @@ impl Plan {
     pub fn stage(&mut self, operation: Operation) -> Result<(), DiskWizError> {
         apply(&mut self.projected, &operation, self.operations.len())?;
         self.operations.push(operation);
+        self.clear_redo();
         Ok(())
     }
 
     pub fn undo(&mut self) -> bool {
-        if self.operations.pop().is_none() {
+        let Some(operation) = self.operations.pop() else {
             return false;
-        }
+        };
+        self.undone.push(operation);
         self.projected = self.original.clone();
         for (index, operation) in self.operations.iter().enumerate() {
             apply(&mut self.projected, operation, index).expect("operations validated when staged");
@@ -148,26 +196,60 @@ impl Plan {
         true
     }
 
+    pub fn can_redo(&self) -> bool {
+        !self.undone.is_empty()
+    }
+
+    /// Undone operations in stack order. The last entry would be redone next.
+    pub fn redo_operations(&self) -> &[Operation] {
+        &self.undone
+    }
+
+    pub fn redo(&mut self) -> bool {
+        let Some(operation) = self.undone.pop() else {
+            return false;
+        };
+        apply(&mut self.projected, &operation, self.operations.len())
+            .expect("redo follows the same validated operation prefix");
+        self.operations.push(operation);
+        true
+    }
+
+    pub(crate) fn clear_redo(&mut self) {
+        self.undone.clear();
+    }
+
     pub fn export_json(&self) -> Result<String, DiskWizError> {
         #[derive(Serialize)]
         struct Export<'a> {
             schema_version: u32,
-            target: &'static str,
+            target: Target,
             original: &'a Disk,
             projected: &'a Disk,
             operations: &'a [Operation],
+            #[serde(skip_serializing_if = "Option::is_none")]
+            usable_extent: Option<Extent>,
             free_extents: Vec<Extent>,
         }
 
         Ok(serde_json::to_string_pretty(&Export {
             schema_version: 1,
-            target: if self.image { "image" } else { "physical" },
+            target: self.target,
             original: &self.original,
             projected: &self.projected,
             operations: &self.operations,
+            usable_extent: self.inspected_usable,
             free_extents: self.free_extents(),
         })?)
     }
+}
+
+// Windows can report an entire volume as a single MBR partition at byte zero.
+// It has no separate partition table space available for planning.
+pub(crate) fn is_whole_device_volume(disk: &Disk) -> bool {
+    disk.table == PartitionTable::Mbr
+        && disk.size_bytes > 0
+        && matches!(disk.partitions.as_slice(), [part] if part.start_bytes == 0 && part.size_bytes == disk.size_bytes)
 }
 
 fn validate_disk(disk: &Disk) -> Result<(), DiskWizError> {
@@ -181,13 +263,22 @@ fn validate_disk(disk: &Disk) -> Result<(), DiskWizError> {
             "Disk size or logical sector size is unavailable or invalid",
         ));
     }
-    let mut previous_end = sector;
+    // Resizes preserve legacy starts before 1 MiB. Check the actual minimum
+    // GPT metadata reservations here, before accepting any such partition.
+    let (mut previous_end, disk_end) = if disk.table == PartitionTable::Gpt {
+        gpt_bounds(disk)
+            .ok_or_else(|| DiskWizError::new("Disk is too small for both GPT copies"))?
+    } else if disk.read_only && is_whole_device_volume(disk) && disk.partitions[0].protected {
+        (0, disk.size_bytes)
+    } else {
+        (sector, disk.size_bytes)
+    };
     let mut ids = HashSet::new();
     for partition in &disk.partitions {
         let end = Extent::from(partition)
             .end()
-            .filter(|&end| end <= disk.size_bytes)
-            .ok_or_else(|| DiskWizError::new("A partition extends beyond the disk"))?;
+            .filter(|&end| end <= disk_end)
+            .ok_or_else(|| DiskWizError::new("A partition extends beyond the usable disk area"))?;
         if partition.size_bytes == 0
             || partition.start_bytes < previous_end
             || !partition.start_bytes.is_multiple_of(sector)
@@ -208,12 +299,19 @@ pub(crate) fn gpt_table_sectors(sector: u64) -> u64 {
     ((GPT_ENTRIES * GPT_ENTRY_SIZE) as u64).div_ceil(sector)
 }
 
+fn gpt_bounds(disk: &Disk) -> Option<(u64, u64)> {
+    let sector = u64::from(disk.logical_sector_size);
+    let copy_bytes = (gpt_table_sectors(sector) + 1) * sector;
+    let start = sector + copy_bytes; // protective MBR, header, and entries
+    let end = disk.size_bytes.checked_sub(copy_bytes)?;
+    (start < end).then_some((start, end))
+}
+
 fn usable_extent(disk: &Disk) -> Option<Extent> {
     let sector = u64::from(disk.logical_sector_size);
     let end = match disk.table {
-        PartitionTable::Gpt => disk
-            .size_bytes
-            .checked_sub((gpt_table_sectors(sector) + 1) * sector)?,
+        PartitionTable::Gpt => gpt_bounds(disk)?.1,
+        PartitionTable::Mbr if is_whole_device_volume(disk) => return None,
         PartitionTable::Mbr => disk.size_bytes.min((u64::from(u32::MAX) + 1) * sector),
         PartitionTable::Unknown => return None,
     };
@@ -265,6 +363,7 @@ fn apply(disk: &mut Disk, operation: &Operation, index: usize) -> Result<(), Dis
                 filesystem: None,
                 mount_points: Vec::new(),
                 protected: false,
+                protection_reason: None,
             });
             disk.partitions
                 .sort_unstable_by_key(|partition| partition.start_bytes);

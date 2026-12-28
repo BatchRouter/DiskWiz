@@ -6,6 +6,8 @@ publisher = "BatchRouter <hello@batchrouter.com>"
 publisher-url = "https://batchrouter.com"
 git-libraries = ["BatchRouter/CoreWiz", "BatchRouter/DesignWiz"]
 commands = ["dwz"]
+# Update public download links after publishing without changing the app build.
+website = ["docs/index.html"]
 window = "diskwiz-desktop"
 # StartWiz, Scoop and the install scripts know the archives by these names.
 archives = "diskwiz-{version}-{target}"

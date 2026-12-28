@@ -1,6 +1,6 @@
 [package]
 name = "diskwiz"
-version = "0.2.2"
+version = "0.3.0"
 edition = "2024"
 description = "Read-only disk inventory and partition planning for Windows, Linux, and macOS"
 license = "Apache-2.0"
@@ -21,6 +21,8 @@ desktop = ["dep:eframe", "dep:rfd", "dep:wiz-ui"]
 [dependencies]
 clap = { version = "4.5", features = ["derive"] }
 crc32fast = "1.5"
+crc32c = "0.6"
+fs2 = "0.4.3"
 crossterm = { version = "0.28.1", features = ["bracketed-paste"] }
 ratatui = { version = "0.29.0", default-features = false, features = ["crossterm"] }
 unicode-width = "0.2"
@@ -28,6 +30,7 @@ eframe = { version = "0.34.3", optional = true, default-features = false, featur
 rfd = { version = "0.17.2", optional = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+tempfile = "3"
 uuid = { version = "1", features = ["v4"] }
 wiz-base = { git = "https://github.com/BatchRouter/CoreWiz.git", rev = "bf703bc76b1582bc51911875769af5852b671fde", default-features = false }
 wiz-ui = { git = "https://github.com/BatchRouter/DesignWiz.git", rev = "891a30a0714d50de58800c0841cd8f591117dd36", features = ["window"], optional = true }
@@ -36,11 +39,11 @@ wiz-ui = { git = "https://github.com/BatchRouter/DesignWiz.git", rev = "891a30a0
 plist = "1"
 
 [target.'cfg(unix)'.dependencies]
+libc = "0.2"
 signal-hook = "0.3"
 
 [dev-dependencies]
 plist = "1"
-tempfile = "3"
 
 [profile.release]
 lto = "thin"

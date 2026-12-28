@@ -241,6 +241,8 @@ fn show_drives(frame: &mut Frame<'_>, app: &App, area: Rect, theme: &Theme) {
         let active = Some(&drive.key) == app.workspace.current.as_ref();
         let kind = if drive.plan.is_image() {
             "Image draft"
+        } else if drive.is_inspected() {
+            "Image file"
         } else {
             "Physical"
         };
@@ -377,6 +379,8 @@ fn drive_state(drive: &Drive) -> &'static str {
         "Disconnected · Undo to remove plan"
     } else if drive.stale() {
         "Layout changed · Undo to refresh"
+    } else if drive.is_inspected() {
+        "Image file · Read-only inspection"
     } else if drive.plan.disk().read_only {
         "Planning disabled for this drive"
     } else if drive.plan.disk().table == PartitionTable::Unknown {
@@ -467,6 +471,15 @@ fn show_details(
         let sector = u64::from(disk.logical_sector_size).max(1);
         lines.push(drive_state(drive).to_owned());
         lines.push(format!("Drive ID {}", terminal_text(&disk.id)));
+        for (label, value) in [
+            ("Model", &disk.model),
+            ("Media", &disk.media_type),
+            ("Bus", &disk.bus),
+        ] {
+            if let Some(value) = value {
+                lines.push(format!("{label} {}", terminal_text(value)));
+            }
+        }
         lines.push(format!(
             "Capacity {} ({} bytes)",
             bytes(disk.size_bytes),
@@ -496,6 +509,9 @@ fn show_details(
                 }
                 if partition.protected {
                     lines.push("Protected partition".to_owned());
+                    if let Some(reason) = &partition.protection_reason {
+                        lines.push(terminal_text(reason));
+                    }
                 }
                 if !partition.mount_points.is_empty() {
                     lines.push("Mount points".to_owned());
@@ -526,7 +542,7 @@ fn show_queue(
     let block = theme.box_for(&format!("Queued changes ({count})"), pane == Pane::Queue);
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let lines = if let Some(drive) = drive.filter(|_| count > 0) {
+    let mut lines: Vec<String> = if let Some(drive) = drive.filter(|_| count > 0) {
         drive
             .plan
             .operations()
@@ -540,9 +556,22 @@ fn show_queue(
                 )
             })
             .collect()
+    } else if drive.is_some_and(|drive| !drive.editable()) {
+        vec!["Read-only inspection. No changes queued.".into()]
     } else {
         vec!["Choose a region to plan a partition change.".into()]
     };
+    if let Some(drive) = drive.filter(|d| d.plan.can_redo() && d.editable()) {
+        lines.push("Available to redo (Ctrl+Y)".into());
+        lines.extend(
+            drive
+                .plan
+                .redo_operations()
+                .iter()
+                .rev()
+                .map(|op| terminal_text(&operation_label(drive, op))),
+        );
+    }
     scroll_text(frame, inner, &lines, scroll, Style::default());
 }
 
@@ -622,7 +651,7 @@ fn show_footer(frame: &mut Frame<'_>, app: &App, area: Rect, theme: &Theme) {
         )
     };
     let hint = if area.width >= 93 {
-        " ↑↓ Move  n New image  c Create  r Resize  d Delete  u Undo  e Export  w Write  ? Help  q Quit"
+        " ↑↓ Move  o Open  n New  c Create  r Resize  d Delete  u Undo  U Redo  e Export  w Write  ? Help"
     } else if area.width >= 56 {
         " ↑↓ Move  n New image  f Refresh  s Settings  ? Help"
     } else {
@@ -643,6 +672,7 @@ const HELP: &[&str] = &[
     "Enter from Drives opens Regions. The map shows proportional byte ranges, including reserved and unallocated space.",
     "",
     "n    New blank GPT image draft",
+    "o    Open an IMG or VHDX file read-only",
     "f/F5 Refresh physical-drive inventory",
     "i    Inventory notes",
     "v    Read the complete status message",
@@ -650,6 +680,7 @@ const HELP: &[&str] = &[
     "r    Queue a new boundary for the selected partition",
     "d    Queue partition deletion after confirmation",
     "u    Undo last change (also Ctrl+Z)",
+    "U    Redo last undone change (also Ctrl+Y)",
     "e    Export projected layout and operations to a new .json",
     "w    Write a new .img from the image draft after confirmation",
     "s    Settings (also Ctrl+,). Ctrl+F focuses settings search.",
@@ -681,6 +712,7 @@ fn show_dialog(
     frame.render_widget(Clear, area);
     let title = match dialog {
         Dialog::Form(form) => match form.kind {
+            FormKind::Open => "Inspect image read-only",
             FormKind::NewImage => "New GPT disk image",
             FormKind::Create { .. } => "New partition",
             FormKind::Resize { .. } => "Resize partition boundary",
@@ -704,6 +736,7 @@ fn show_dialog(
     let hint = match dialog {
         Dialog::Form(form) => {
             let intro = match &form.kind {
+                FormKind::Open => "Read a local .img or .vhdx file without mounting it.".to_owned(),
                 FormKind::NewImage => "Blank GPT geometry in memory.".to_owned(),
                 FormKind::Create { start, extent } => {
                     format!("{} available at byte {start}.", bytes(*extent))
@@ -847,10 +880,22 @@ fn show_dialog(
             scroll_text(frame, body, &lines, scroll, Style::default());
             " y Confirm · n/Esc Cancel"
         }
-        Dialog::Write { path, size, scroll } => {
+        Dialog::Write {
+            path,
+            resolved,
+            available,
+            size,
+            scroll,
+        } => {
             let lines = vec![
-                format!("Write the GPT layout to a new {} disk image.", bytes(*size)),
+                format!("New GPT image · {} ({size} bytes)", bytes(*size)),
                 terminal_text(&path.to_string_lossy()),
+                format!(
+                    "Destination · {}",
+                    terminal_text(&resolved.to_string_lossy())
+                ),
+                format!("Available · {}", bytes(*available)),
+                "Only the layout is written and verified. Existing files are preserved.".into(),
             ];
             scroll_text(frame, body, &lines, scroll, Style::default());
             " y Write image · n/Esc Cancel"

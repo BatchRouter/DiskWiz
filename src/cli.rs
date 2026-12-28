@@ -23,6 +23,14 @@ enum Command {
     Tui,
     /// Open the desktop application
     Desktop,
+    /// Read a regular IMG or VHDX file without mounting it
+    Inspect {
+        #[arg(value_name = "FILE")]
+        path: PathBuf,
+        /// Emit the disk and its partitions as JSON
+        #[arg(long)]
+        json: bool,
+    },
     /// List disks and their partitions using read-only operating system inventory
     List {
         /// Emit the inventory as JSON
@@ -117,6 +125,19 @@ fn run(cli: Cli, launcher: Launcher) -> Result<(), Box<dyn Error>> {
             return Err("The terminal editor needs interactive input and output.".into());
         }
         Some(Command::List { json }) => print_inventory(json, &mut io::stdout().lock())?,
+        Some(Command::Inspect { path, json }) => {
+            let disk = crate::inspect_image(&path)?;
+            let mut out = io::stdout().lock();
+            if json {
+                writeln!(
+                    out,
+                    "{}",
+                    escape_controls(serde_json::to_string_pretty(&disk)?)
+                )?;
+            } else {
+                print_disk(disk, &mut out)?;
+            }
+        }
         Some(Command::Plan {
             disk,
             image_size,
@@ -140,7 +161,7 @@ fn run(cli: Cli, launcher: Launcher) -> Result<(), Box<dyn Error>> {
             create_image(&output, &plan)?;
             writeln!(
                 io::stdout().lock(),
-                "Created {}",
+                "Created and verified {}",
                 terminal_text(&output.to_string_lossy())
             )?;
         }
@@ -189,51 +210,73 @@ fn print_inventory(json: bool, output: &mut impl Write) -> Result<(), Box<dyn Er
         writeln!(output, "No physical disks were reported.")?;
     }
     for disk in report.disks {
-        let state = if disk.read_only {
-            " · planning disabled"
-        } else {
-            ""
-        };
-        writeln!(
-            output,
-            "{}  {}  {} bytes  {}-byte sectors  {}{}",
-            terminal_text(&disk.id),
-            terminal_text(&disk.name),
-            disk.size_bytes,
-            disk.logical_sector_size,
-            disk.table,
-            state
-        )?;
-        for partition in disk.partitions {
-            let protected = if partition.protected {
-                " · protected"
-            } else {
-                ""
-            };
-            write!(
-                output,
-                "  {}  {}  offset {} bytes  size {} bytes{}",
-                terminal_text(&partition.id),
-                terminal_text(&partition.name),
-                partition.start_bytes,
-                partition.size_bytes,
-                protected
-            )?;
-            if let Some(fs) = partition.filesystem {
-                write!(output, "  {}", terminal_text(&fs))?;
-            }
-            if !partition.mount_points.is_empty() {
-                write!(
-                    output,
-                    "  {}",
-                    terminal_text(&partition.mount_points.join(", "))
-                )?;
-            }
-            writeln!(output)?;
-        }
+        print_disk(disk, output)?;
     }
     for warning in report.warnings {
         writeln!(output, "Warning: {}", terminal_text(&warning))?;
+    }
+    Ok(())
+}
+
+fn print_disk(disk: crate::Disk, output: &mut impl Write) -> io::Result<()> {
+    let state = if disk.read_only {
+        " · planning disabled"
+    } else {
+        ""
+    };
+    writeln!(
+        output,
+        "{}  {}  {} bytes  {}-byte sectors  {}{}",
+        terminal_text(&disk.id),
+        terminal_text(&disk.name),
+        disk.size_bytes,
+        disk.logical_sector_size,
+        disk.table,
+        state
+    )?;
+    for (label, value) in [
+        ("Model", disk.model),
+        ("Media", disk.media_type),
+        ("Bus", disk.bus),
+    ] {
+        if let Some(value) = value {
+            writeln!(output, "  {label}  {}", terminal_text(&value))?;
+        }
+    }
+    for (index, partition) in disk.partitions.into_iter().enumerate() {
+        let label = if partition.name.trim().is_empty() {
+            format!("Partition {}", index + 1)
+        } else {
+            terminal_text(&partition.name)
+        };
+        let protected = if partition.protected {
+            " · protected"
+        } else {
+            ""
+        };
+        write!(
+            output,
+            "  {}  {}  offset {} bytes  size {} bytes{}",
+            terminal_text(&partition.id),
+            label,
+            partition.start_bytes,
+            partition.size_bytes,
+            protected
+        )?;
+        if let Some(fs) = partition.filesystem {
+            write!(output, "  {}", terminal_text(&fs))?;
+        }
+        if !partition.mount_points.is_empty() {
+            write!(
+                output,
+                "  {}",
+                terminal_text(&partition.mount_points.join(", "))
+            )?;
+        }
+        if let Some(reason) = partition.protection_reason {
+            write!(output, "  {}", terminal_text(&reason))?;
+        }
+        writeln!(output)?;
     }
     Ok(())
 }
