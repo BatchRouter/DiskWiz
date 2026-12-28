@@ -104,6 +104,22 @@ fn plan_and_image_commands_replay_operations() {
         fs::metadata(fixture.path().join("disk.img")).unwrap().len(),
         33554432
     );
+    let before = fs::read(fixture.path().join("disk.img")).unwrap();
+    let inspected = cli()
+        .current_dir(fixture.path())
+        .args(["inspect", "disk.img", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        inspected.status.success(),
+        "{}",
+        String::from_utf8_lossy(&inspected.stderr)
+    );
+    let disk: diskwiz::Disk = serde_json::from_slice(&inspected.stdout).unwrap();
+    assert!(disk.read_only && disk.partitions[0].protected);
+    assert_eq!(disk.partitions[0].name, "Data");
+    assert_eq!(disk.partitions[0].start_bytes, 1048576);
+    assert_eq!(fs::read(fixture.path().join("disk.img")).unwrap(), before);
     let output = cli()
         .current_dir(fixture.path())
         .args(args)

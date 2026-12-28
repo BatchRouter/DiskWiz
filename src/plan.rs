@@ -49,7 +49,17 @@ pub struct Plan {
     original: Disk,
     projected: Disk,
     operations: Vec<Operation>,
-    image: bool,
+    undone: Vec<Operation>,
+    target: Target,
+    inspected_usable: Option<Extent>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum Target {
+    Physical,
+    Image,
+    InspectedImage,
 }
 
 impl Plan {
@@ -61,7 +71,9 @@ impl Plan {
             original: disk.clone(),
             projected: disk,
             operations: Vec::new(),
-            image: false,
+            undone: Vec::new(),
+            target: Target::Physical,
+            inspected_usable: None,
         })
     }
 
@@ -74,14 +86,47 @@ impl Plan {
         let mut plan = Self::new(Disk {
             id: "image".into(),
             name: "New GPT image".into(),
+            model: None,
+            media_type: None,
+            bus: None,
             size_bytes,
             logical_sector_size: 512,
             table: PartitionTable::Gpt,
             read_only: false,
             partitions: Vec::new(),
         })?;
-        plan.image = true;
+        plan.target = Target::Image;
         Ok(plan)
+    }
+
+    pub(crate) fn inspected(mut disk: Disk, usable: Option<Extent>) -> Result<Self, DiskWizError> {
+        disk.read_only = true;
+        let mut plan = Self::new(disk)?;
+        plan.target = Target::InspectedImage;
+        // The parser validated these exact LBAs against both GPT copies. A
+        // read-only snapshot must not apply new-image alignment assumptions.
+        plan.inspected_usable = usable;
+        Ok(plan)
+    }
+
+    pub(crate) fn is_inspected(&self) -> bool {
+        self.target == Target::InspectedImage
+    }
+
+    pub fn original(&self) -> &Disk {
+        &self.original
+    }
+
+    /// The initial layout with no pending operations or redo history.
+    pub fn original_plan(&self) -> Self {
+        Self {
+            original: self.original.clone(),
+            projected: self.original.clone(),
+            operations: Vec::new(),
+            undone: Vec::new(),
+            target: self.target,
+            inspected_usable: self.inspected_usable,
+        }
     }
 
     pub fn disk(&self) -> &Disk {
@@ -93,13 +138,14 @@ impl Plan {
     }
 
     pub fn is_image(&self) -> bool {
-        self.image
+        self.target == Target::Image
     }
 
     /// The head and tail reservations are deliberately conservative on physical disks.
     /// The exact header boundaries for a new image are defined by DiskWiz.
     pub fn usable_extent(&self) -> Option<Extent> {
-        usable_extent(&self.projected)
+        self.inspected_usable
+            .or_else(|| usable_extent(&self.projected))
     }
 
     pub fn free_extents(&self) -> Vec<Extent> {
@@ -134,13 +180,15 @@ impl Plan {
     pub fn stage(&mut self, operation: Operation) -> Result<(), DiskWizError> {
         apply(&mut self.projected, &operation, self.operations.len())?;
         self.operations.push(operation);
+        self.clear_redo();
         Ok(())
     }
 
     pub fn undo(&mut self) -> bool {
-        if self.operations.pop().is_none() {
+        let Some(operation) = self.operations.pop() else {
             return false;
-        }
+        };
+        self.undone.push(operation);
         self.projected = self.original.clone();
         for (index, operation) in self.operations.iter().enumerate() {
             apply(&mut self.projected, operation, index).expect("operations validated when staged");
@@ -148,23 +196,49 @@ impl Plan {
         true
     }
 
+    pub fn can_redo(&self) -> bool {
+        !self.undone.is_empty()
+    }
+
+    /// Undone operations in stack order. The last entry would be redone next.
+    pub fn redo_operations(&self) -> &[Operation] {
+        &self.undone
+    }
+
+    pub fn redo(&mut self) -> bool {
+        let Some(operation) = self.undone.pop() else {
+            return false;
+        };
+        apply(&mut self.projected, &operation, self.operations.len())
+            .expect("redo follows the same validated operation prefix");
+        self.operations.push(operation);
+        true
+    }
+
+    pub(crate) fn clear_redo(&mut self) {
+        self.undone.clear();
+    }
+
     pub fn export_json(&self) -> Result<String, DiskWizError> {
         #[derive(Serialize)]
         struct Export<'a> {
             schema_version: u32,
-            target: &'static str,
+            target: Target,
             original: &'a Disk,
             projected: &'a Disk,
             operations: &'a [Operation],
+            #[serde(skip_serializing_if = "Option::is_none")]
+            usable_extent: Option<Extent>,
             free_extents: Vec<Extent>,
         }
 
         Ok(serde_json::to_string_pretty(&Export {
             schema_version: 1,
-            target: if self.image { "image" } else { "physical" },
+            target: self.target,
             original: &self.original,
             projected: &self.projected,
             operations: &self.operations,
+            usable_extent: self.inspected_usable,
             free_extents: self.free_extents(),
         })?)
     }
@@ -289,6 +363,7 @@ fn apply(disk: &mut Disk, operation: &Operation, index: usize) -> Result<(), Dis
                 filesystem: None,
                 mount_points: Vec::new(),
                 protected: false,
+                protection_reason: None,
             });
             disk.partitions
                 .sort_unstable_by_key(|partition| partition.start_bytes);

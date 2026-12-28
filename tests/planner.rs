@@ -97,6 +97,9 @@ fn physical(table: PartitionTable, mounted: bool) -> Disk {
     Disk {
         id: "synthetic-disk".into(),
         name: "Synthetic disk".into(),
+        model: None,
+        media_type: None,
+        bus: None,
         size_bytes: 64 * MIB,
         logical_sector_size: 4096,
         table,
@@ -113,8 +116,46 @@ fn physical(table: PartitionTable, mounted: bool) -> Disk {
                 Vec::new()
             },
             protected: false,
+            protection_reason: None,
         }],
     }
+}
+
+#[test]
+fn protected_usb_boot_partition_before_one_mib_preserves_the_exact_free_tail() {
+    let mut disk = physical(PartitionTable::Mbr, true);
+    disk.size_bytes = 60 * 1024 * MIB;
+    disk.bus = Some("USB".into());
+    disk.logical_sector_size = 512;
+    let part = &mut disk.partitions[0];
+    part.filesystem = Some("FAT32".into());
+    part.start_bytes = 16_384;
+    part.size_bytes = 42_975_232;
+    part.protected = true;
+    part.protection_reason = Some("Marked for BIOS startup.".into());
+    let id = part.id.clone();
+    let mut plan = Plan::new(disk).unwrap();
+    for edit in [
+        Operation::Delete {
+            partition_id: id.clone(),
+        },
+        Operation::Resize {
+            partition_id: id,
+            size_bytes: 64 * MIB,
+        },
+        create(MIB, MIB),
+    ] {
+        assert!(plan.stage(edit).is_err());
+        assert_eq!(plan.original(), plan.disk());
+        assert!(plan.operations().is_empty());
+    }
+    assert_eq!(
+        plan.free_extents(),
+        [Extent {
+            start_bytes: 42_991_616,
+            size_bytes: 64_381_517_824,
+        }]
+    );
 }
 
 #[test]

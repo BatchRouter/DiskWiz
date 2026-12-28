@@ -76,6 +76,18 @@ fn new_image_has_matching_primary_and_backup_gpt_with_valid_checksums() {
 }
 
 #[test]
+fn insufficient_space_blocks_image_creation_without_leaving_a_draft() {
+    let fixture = tempfile::tempdir().unwrap();
+    let image = fixture.path().join("too-large.img");
+    let size = i64::MAX as u64 - 511;
+    let plan = Plan::new_image(size).unwrap();
+    let error = create_image(&image, &plan).unwrap_err().to_string();
+    assert!(error.contains("Not enough space"), "{error}");
+    assert!(error.contains(&size.to_string()) && error.contains("available"));
+    assert_eq!(fs::read_dir(fixture.path()).unwrap().count(), 0);
+}
+
+#[test]
 fn ambiguous_paths_are_rejected_without_creating_a_file_or_draft() {
     let fixture = tempfile::tempdir().unwrap();
     let plan = Plan::new_image(2 * MIB).unwrap();
@@ -150,6 +162,9 @@ fn existing_files_are_never_overwritten_and_physical_plans_cannot_write_images()
     let physical = Plan::new(Disk {
         id: "synthetic".into(),
         name: "Synthetic".into(),
+        model: None,
+        media_type: None,
+        bus: None,
         size_bytes: 2 * MIB,
         logical_sector_size: 512,
         table: PartitionTable::Gpt,

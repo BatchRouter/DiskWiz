@@ -72,6 +72,276 @@ fn click(app: &mut Desktop, ctx: &Context, button: accesskit::Rect) {
     frame(app, ctx, vec![press(false)]);
 }
 
+fn press(app: &mut Desktop, ctx: &Context, key: Key) {
+    frame(
+        app,
+        ctx,
+        vec![Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        }],
+    );
+}
+
+#[test]
+fn preview_keeps_the_start_and_supports_sector_steps_and_exact_end() {
+    for light in [false, true] {
+        let ctx = context(light);
+        let mut app = Desktop::default();
+        app.workspace.new_image(64 * MIB).unwrap();
+        let maximum = app.workspace.current().unwrap().plan.free_extents()[0].size_bytes;
+        app.workspace
+            .stage(Operation::Create {
+                start_bytes: MIB,
+                size_bytes: 16 * MIB,
+                name: "Archive".into(),
+            })
+            .unwrap();
+        let id = app.workspace.current().unwrap().plan.disk().partitions[0]
+            .id
+            .clone();
+        let tree = open(
+            &mut app,
+            &ctx,
+            Dialog::resize(id, "Archive".into(), 16 * MIB, maximum),
+        );
+        let bar = bounds(&tree, "Partition size in bytes");
+        assert!(bar.x0 >= 0.0 && bar.x1 <= 590.0 && bar.y0 >= 0.0 && bar.y1 <= 470.0);
+        click(&mut app, &ctx, bar);
+        let current = |app: &Desktop| match &app.dialog {
+            Some(Dialog::Resize { size, .. }) => size.parse().unwrap(),
+            _ => panic!("Preview must not submit a resize"),
+        };
+        assert_eq!(current(&app), 31 * MIB);
+        frame(&mut app, &ctx, vec![]);
+        press(&mut app, &ctx, Key::End);
+        assert_eq!(current(&app), maximum);
+        press(&mut app, &ctx, Key::ArrowLeft);
+        assert_eq!(current(&app), maximum - 512);
+        press(&mut app, &ctx, Key::Home);
+        assert_eq!(current(&app), 512);
+        press(&mut app, &ctx, Key::ArrowRight);
+        assert_eq!(current(&app), 1024);
+        let tree = frame(&mut app, &ctx, vec![]);
+        bounds(&tree, "Sectors 2048–2049  ·  512 bytes per sector");
+        let plan = &app.workspace.current().unwrap().plan;
+        assert_eq!(plan.operations().len(), 1);
+        assert_eq!(plan.disk().partitions[0].size_bytes, 16 * MIB);
+        click(&mut app, &ctx, bounds(&tree, "Queue resize"));
+        let part = &app.workspace.current().unwrap().plan.disk().partitions[0];
+        assert_eq!((part.start_bytes, part.size_bytes), (MIB, 1024));
+    }
+}
+
+#[test]
+fn wide_creation_uses_the_physical_fixture_sector_size() {
+    let mut disk = crate::Plan::new_image(64 * MIB).unwrap().disk().clone();
+    disk.logical_sector_size = 4096;
+    for light in [false, true] {
+        let ctx = context(light);
+        let mut app = Desktop::default();
+        app.workspace.replace_inventory(crate::Inventory {
+            disks: vec![disk.clone()],
+            warnings: vec![],
+        });
+        let drive = app.workspace.current().unwrap();
+        let extent = drive.plan.free_extents()[0];
+        assert!(
+            Size::new(512)
+                .partition_bytes(Some(drive), extent.size_bytes)
+                .is_err()
+        );
+        app.open_dialog(Dialog::create(extent.start_bytes, extent.size_bytes));
+        let mut render = || {
+            ctx.run_ui(
+                egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1240.0, 780.0))),
+                    ..Default::default()
+                },
+                |_| app.show_dialog(&ctx),
+            )
+            .platform_output
+            .accesskit_update
+            .unwrap()
+        };
+        for _ in 0..3 {
+            render();
+        }
+        let tree = render();
+        let bar = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == accesskit::Role::Slider)
+            .unwrap();
+        assert_eq!(bar.1.numeric_value_step(), Some(4096.0));
+        assert_eq!(bar.1.max_numeric_value(), Some(extent.size_bytes as f64));
+        for label in [
+            "Use max",
+            "Partition size in bytes",
+            "Queue creation",
+            "Cancel",
+        ] {
+            let rect = bounds(&tree, label);
+            assert!(rect.x0 >= 0.0 && rect.x1 <= 1240.0 && rect.y0 >= 0.0 && rect.y1 <= 780.0);
+        }
+    }
+}
+
+#[test]
+fn invalid_sizes_cannot_be_queued_even_on_direct_submission() {
+    let ctx = context(false);
+    let mut app = Desktop::default();
+    app.workspace.new_image(32 * MIB).unwrap();
+    for value in [0, 511, MIB + 1, 17 * MIB, u64::MAX] {
+        let dialog = Dialog::Create {
+            name: String::new(),
+            start: MIB,
+            extent: 16 * MIB,
+            size: Size::new(value),
+        };
+        assert!(!dialog.ready(app.workspace.current()));
+        assert!(dialog.submit(&mut app, &ctx).is_err());
+    }
+    assert!(
+        app.workspace
+            .current()
+            .unwrap()
+            .plan
+            .operations()
+            .is_empty()
+    );
+}
+
+#[test]
+fn recovery_defaults_to_later_and_discard_requires_a_second_action() {
+    for light in [false, true] {
+        for confirm in [false, true] {
+            for key in [Key::Escape, Key::Enter] {
+                let ctx = context(light);
+                let mut app = Desktop::default();
+                let tree = open(
+                    &mut app,
+                    &ctx,
+                    Dialog::Recovery {
+                        summary: "1 image draft".into(),
+                    },
+                );
+                bounds(&tree, "Restore");
+                bounds(&tree, "Later");
+                bounds(
+                    &tree,
+                    "Later keeps these drafts and pauses autosave for this session.",
+                );
+                if confirm {
+                    click(&mut app, &ctx, bounds(&tree, "Discard…"));
+                    assert!(matches!(app.dialog, Some(Dialog::DiscardRecovery { .. })));
+                    for _ in 0..3 {
+                        frame(&mut app, &ctx, vec![]);
+                    }
+                    bounds(&frame(&mut app, &ctx, vec![]), "Discard drafts");
+                }
+                press(&mut app, &ctx, key);
+                assert!(app.dialog.is_none(), "confirm={confirm} key={key:?}");
+                assert!(app.dialog_error.is_none());
+                assert!(app.workspace.job.is_none());
+                assert!(app.workspace.current().is_none());
+            }
+        }
+    }
+}
+
+fn launch_with_recovery(dir: &tempfile::TempDir) -> Desktop {
+    let path = dir.path();
+    #[cfg(unix)]
+    let path = &path.canonicalize().unwrap();
+    let mut app = Desktop::default();
+    app.workspace.enable_test_recovery(path);
+    app
+}
+
+#[test]
+fn closing_a_draft_requires_confirmation_and_preserves_existing_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let existing = dir.path().join("existing.img");
+    std::fs::write(&existing, b"keep").unwrap();
+    {
+        let mut app = launch_with_recovery(&dir);
+        app.workspace.new_image(32 * MIB).unwrap();
+        app.workspace
+            .stage(Operation::Create {
+                start_bytes: MIB,
+                size_bytes: 8 * MIB,
+                name: "Archive".into(),
+            })
+            .unwrap();
+    }
+    for key in [Some(Key::Enter), Some(Key::Escape), None] {
+        let ctx = context(key.is_some());
+        let mut app = launch_with_recovery(&dir);
+        app.workspace.restore_drafts().unwrap();
+        let drive = app.workspace.current().unwrap();
+        assert_eq!(drive.plan.operations().len(), 1);
+        let dialog = Dialog::CloseDraft {
+            key: drive.key.clone(),
+            label: drive.label(),
+        };
+        let tree = open(&mut app, &ctx, dialog);
+        bounds(&tree, "Cancel");
+        if let Some(key) = key {
+            press(&mut app, &ctx, key);
+            assert_eq!(app.workspace.current().unwrap().plan.operations().len(), 1);
+        } else {
+            click(&mut app, &ctx, bounds(&tree, "Close draft"));
+            assert!(app.workspace.current().is_none());
+        }
+        assert!(app.dialog.is_none());
+        assert!(app.workspace.job.is_none());
+    }
+    assert!(
+        launch_with_recovery(&dir)
+            .workspace
+            .recovery_offer()
+            .is_none()
+    );
+    assert_eq!(std::fs::read(existing).unwrap(), b"keep");
+}
+
+#[test]
+fn recovery_preserves_the_saved_draft_until_confirmed_discard() {
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let mut app = launch_with_recovery(&dir);
+        app.workspace.new_image(32 * MIB).unwrap();
+    }
+    for action in ["Later", "Restore", "Discard…"] {
+        let ctx = context(false);
+        let mut app = launch_with_recovery(&dir);
+        let summary = app.workspace.recovery_offer().unwrap();
+        let tree = open(&mut app, &ctx, Dialog::Recovery { summary });
+        click(&mut app, &ctx, bounds(&tree, action));
+        if action == "Discard…" {
+            assert!(app.workspace.recovery_offer().is_some());
+            for _ in 0..3 {
+                frame(&mut app, &ctx, vec![]);
+            }
+            let tree = frame(&mut app, &ctx, vec![]);
+            click(&mut app, &ctx, bounds(&tree, "Discard drafts"));
+        }
+        assert!(app.dialog.is_none());
+        assert_eq!(app.workspace.current().is_some(), action == "Restore");
+        assert!(app.workspace.job.is_none());
+    }
+    assert!(
+        launch_with_recovery(&dir)
+            .workspace
+            .recovery_offer()
+            .is_none()
+    );
+}
+
 #[test]
 fn use_max_keeps_the_exact_sector_boundary_and_cancel_leaves_the_plan_alone() {
     let ctx = context(true);
@@ -116,6 +386,23 @@ fn review_wraps_the_actual_path_and_defaults_to_cancel_in_both_themes() {
             let tree = review(&mut app, &ctx, path.clone());
             let destination = bounds(&tree, &path.display().to_string());
             assert!(destination.y1 - destination.y0 > 25.0, "{destination:?}");
+            let Some(Dialog::WriteImage(review)) = &app.dialog else {
+                panic!("Expected a review before writing");
+            };
+            assert!(review.available >= review.layout.size_bytes);
+            assert_eq!(review.usable, 31 * MIB - 33 * 512);
+            bounds(
+                &tree,
+                &format!(
+                    "Usable for partitions  ·  {}   /   Free at destination  ·  {}",
+                    bytes(review.usable),
+                    bytes(review.available)
+                ),
+            );
+            bounds(
+                &tree,
+                "GPT verification is automatic. Existing files are never replaced.",
+            );
             for rect in [
                 destination,
                 bounds(&tree, "Image 1 · GPT · No partitions"),
@@ -143,6 +430,53 @@ fn review_wraps_the_actual_path_and_defaults_to_cancel_in_both_themes() {
             assert!(app.workspace.job.is_none());
             assert!(!path.exists());
         }
+    }
+}
+
+#[test]
+fn compact_review_pages_partitions_without_hiding_destination_or_warnings() {
+    let output = tempfile::tempdir().unwrap();
+    let path = output.path().join("layout.img");
+    for light in [false, true] {
+        let ctx = context(light);
+        let mut app = Desktop::default();
+        app.workspace.new_image(32 * MIB).unwrap();
+        for (index, name) in ["Boot", "Data", ""].iter().enumerate() {
+            app.workspace
+                .stage(Operation::Create {
+                    start_bytes: MIB + index as u64 * 8 * MIB,
+                    size_bytes: (index as u64 + 1) * MIB,
+                    name: (*name).into(),
+                })
+                .unwrap();
+        }
+        let tree = review(&mut app, &ctx, path.clone());
+        let check = |tree: &accesskit::TreeUpdate, last: &str| {
+            let destination = bounds(tree, &path.display().to_string());
+            let guarantee = bounds(
+                tree,
+                "GPT verification is automatic. Existing files are never replaced.",
+            );
+            let warning = bounds(
+                tree,
+                "The image contains the planned partitions without filesystems or data. Physical drives stay unchanged.",
+            );
+            let row = bounds(tree, last);
+            let write = bounds(tree, "Write new image");
+            assert!(destination.y0 >= 0.0 && destination.y1 <= guarantee.y0);
+            assert!(guarantee.y1 <= warning.y0 && warning.y1 <= row.y0);
+            assert!(row.y1 <= write.y0 && write.y1 <= 470.0);
+        };
+        bounds(&tree, "1.  Boot  ·  1.0 MiB");
+        check(&tree, "2.  Data  ·  2.0 MiB");
+        click(&mut app, &ctx, bounds(&tree, "Next"));
+        let tree = frame(&mut app, &ctx, vec![]);
+        check(&tree, "3.  Unnamed partition  ·  3.0 MiB");
+        click(&mut app, &ctx, bounds(&tree, "Previous"));
+        let tree = frame(&mut app, &ctx, vec![]);
+        check(&tree, "2.  Data  ·  2.0 MiB");
+        assert!(app.workspace.job.is_none());
+        assert!(!path.exists());
     }
 }
 

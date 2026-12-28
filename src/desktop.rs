@@ -33,6 +33,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         Box::new(|creation| {
             wiz_ui::configure_product(&creation.egui_ctx, PRODUCT);
             let mut app = Desktop::default();
+            app.workspace.enable_recovery();
             app.refresh(&creation.egui_ctx);
             Ok(Box::new(app))
         }),
@@ -43,6 +44,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 #[derive(Default)]
 struct Desktop {
     workspace: Workspace,
+    view: view::ViewState,
     dialog: Option<Dialog>,
     dialog_error: Option<String>,
     settings: Settings,
@@ -65,6 +67,38 @@ impl Desktop {
         };
         let path = output_extension(path, "json");
         if let Err(error) = self.workspace.export(&path) {
+            self.workspace.notify(error, true);
+        }
+    }
+
+    fn choose_open_image(&mut self, ctx: &Context) {
+        if self.workspace.job.is_some() {
+            return;
+        }
+        if let Some(path) = rfd::FileDialog::new()
+            .set_title("Inspect a disk image read-only")
+            .add_filter("Disk images", &["img", "vhdx"])
+            .pick_file()
+        {
+            let ctx = ctx.clone();
+            self.workspace
+                .open_image(path, move || ctx.request_repaint());
+        }
+    }
+
+    fn request_close_image(&mut self) {
+        let Some(drive) = self.workspace.current() else {
+            return;
+        };
+        let key = drive.key.clone();
+        if drive.plan.is_image() {
+            self.open_dialog(Dialog::CloseDraft {
+                key,
+                label: drive.label(),
+            });
+        } else if drive.is_inspected()
+            && let Err(error) = self.workspace.close_image(&key)
+        {
             self.workspace.notify(error, true);
         }
     }
@@ -102,8 +136,19 @@ impl eframe::App for Desktop {
         }
         if self.dialog.is_none() && self.settings.window.is_none() && self.workspace.job.is_none() {
             let command = egui::Modifiers::COMMAND;
-            if ctx.input_mut(|input| input.consume_key(command, egui::Key::Comma)) {
+            if let Some(summary) = self.workspace.recovery_offer() {
+                self.open_dialog(Dialog::Recovery { summary });
+            } else if ctx.input_mut(|input| input.consume_key(command, egui::Key::Comma)) {
                 self.settings.open();
+            } else if ctx.input_mut(|input| input.consume_key(command, egui::Key::O)) {
+                self.choose_open_image(&ctx);
+            } else if ctx.input_mut(|input| input.consume_key(command, egui::Key::W)) {
+                self.request_close_image();
+            } else if ctx.input_mut(|input| {
+                input.consume_key(command | egui::Modifiers::SHIFT, egui::Key::Z)
+                    || input.consume_key(command, egui::Key::Y)
+            }) {
+                self.workspace.redo();
             } else if ctx.input_mut(|input| input.consume_key(command, egui::Key::Z)) {
                 self.workspace.undo();
             }

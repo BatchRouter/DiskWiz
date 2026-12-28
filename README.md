@@ -60,7 +60,7 @@ The Windows setup, DEB and RPM put DiskWiz in the app menu and `dwz` on your `PA
 
 ![DiskWiz showing two planned partitions and unallocated space on a GPT image](docs/assets/app-preview.png)
 
-Partition plan for a sample 512 MiB image.
+Before and after queuing two partitions in a sample 512 MiB image. These previews and the features below describe the source tree. Published builds can differ.
 
 ## Quick start
 
@@ -92,17 +92,32 @@ Preview an 8 MiB partition inside a 32 MiB disk image. The second command writes
 ```sh
 dwz plan --image-size 33554432 --operations operations.json
 dwz create-image --output demo.img --image-size 33554432 --operations operations.json
+dwz inspect demo.img --json
 ```
 
 ## Features
 
 Both editors follow the palette selected in [ShellWiz](https://github.com/BatchRouter/ShellWiz) under **Personalization → Themes**. Changes apply while the app is open. Without a shared preference, or with **Use each app’s original colors** enabled, DiskWiz uses its own palette.
 
-- Inspect physical drives in read-only mode. Select a region in the desktop map or click anywhere in its table row to see its size, sector range and protection status.
-- Stage GPT partition create, delete, and resize operations in a plan. Both editors can undo staged changes and export them as JSON.
-- Select **New image** to start a blank GPT draft. Before writing, review the destination, exact image size and partition count. The image contains the layout only. DiskWiz does not format filesystems or copy data from physical drives.
-- Save images and JSON plans under new names. If the destination already exists or the filesystem cannot safely publish a new file without replacing another one, DiskWiz stops the save.
+- Inspect drives by model, connection and media type when the OS provides them. Selecting a partition shows its sector range, why it is protected and what blocks growth to its right. **Expand map** makes small regions easier to select. Expanded widths are illustrative.
+- Try creating, deleting or resizing partitions in memory. **Compare** aligns the original and planned layouts. Review the history, undo with Ctrl+Z, redo with Ctrl+Shift+Z or Ctrl+Y, or export the plan as JSON. Use Command on macOS. A new edit clears redo.
+- Use **Open image** (Ctrl+O) to inspect a local IMG or VHDX file without mounting it. Close with Ctrl+W and reopen to refresh the snapshot. Closing a draft asks for confirmation.
+- Select **New image** to start a blank GPT draft. Drag the boundary or enter a size. Review the destination, exact size, partitions and available space before writing. The new image contains the layout only. DiskWiz does not format filesystems or copy files from physical drives.
 - Select **Open BootWiz** on a physical drive to launch [BootWiz](https://github.com/BatchRouter/BootWiz) or open its installation page. DiskWiz does not pass the selected drive or issue a USB write.
+
+[Example drive and protection details](docs/assets/drive-details.png) · [Resize preview](docs/assets/resize.png) · [Terminal controls](docs/terminal.md)
+
+### Safety and recovery
+
+Physical drives and opened images are read-only in DiskWiz. There is no command to apply a plan to them. Refresh after changing a drive. A failed refresh disables physical editing until the drive can be confirmed. In inventory JSON, `read_only` also disables planning when set. A value of `false` never authorizes disk writes.
+
+Inspection supports raw GPT images with 512-byte or 4 KiB sectors, primary MBR partitions (512-byte sectors for raw MBR), and fixed or dynamic VHDX. It rejects extended MBR, differencing disks and VHDX logs that need replay. It reads partition metadata and the mappings needed to reach it. This does not check filesystem contents or the health of every data block.
+
+Output requires a new filename. DiskWiz checks free space for the full image and stops if space cannot be confirmed. It syncs the temporary file, checks its length and protective MBR, and verifies both GPT headers, partition arrays and checksums against the plan before publishing. If a destination already exists or the filesystem cannot safely publish without replacing a file, the save fails.
+
+The desktop app saves drafts locally in `DiskWiz/drafts-v1.json` under `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS or `${XDG_STATE_HOME:-$HOME/.local/state}` on Linux. Recovery includes the operation queue and original layout for physical plans, including labels and mount points. It omits opened images, redo history, output paths and confirmations. Limits are 32 drafts, 4,096 operations in total and 1 MiB.
+
+**Restore** reopens plans for review. Physical plans require a matching inventory. Check the drive yourself because identical removable devices can share the same reported information. DiskWiz does not compare serial numbers when restoring. Unmatched plans stay saved. **Later** keeps saved drafts and pauses autosave for the session. A second window cannot overwrite another window’s recovery file.
 
 The [DiskWiz guide](https://batchrouter.github.io/DocWiz/diskwiz/) covers CLI syntax and platform behavior.
 

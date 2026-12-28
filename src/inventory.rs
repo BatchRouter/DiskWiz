@@ -37,12 +37,20 @@ pub struct Partition {
     pub filesystem: Option<String>,
     pub mount_points: Vec<String>,
     pub protected: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub protection_reason: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Disk {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub media_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bus: Option<String>,
     pub size_bytes: u64,
     pub logical_sector_size: u32,
     pub table: PartitionTable,
@@ -87,8 +95,17 @@ fn run(command: &mut std::process::Command, name: &str) -> Result<Vec<u8>, DiskW
     )))
 }
 
-fn ordered(inventory: &mut Inventory) {
+fn finalize_inventory(inventory: &mut Inventory) {
     for disk in &mut inventory.disks {
+        for partition in &mut disk.partitions {
+            // Mounts always prevent planning, even if a provider omitted its protection flag.
+            if let Some(point) = partition.mount_points.first() {
+                partition
+                    .protection_reason
+                    .get_or_insert_with(|| format!("Mounted at {point}."));
+            }
+            partition.protected |= partition.protection_reason.is_some();
+        }
         disk.partitions
             .sort_unstable_by_key(|partition| partition.start_bytes);
     }

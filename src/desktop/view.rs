@@ -6,45 +6,121 @@ use eframe::egui::{
     self, Align, Align2, Color32, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, Ui, pos2,
     vec2,
 };
-use wiz_ui::{Button, Dropdown, Empty, Icon, Notice, Palette, Row, card};
+use wiz_ui::{Button, Dropdown, Empty, Icon, Notice, Palette, Row};
 
 use super::dialogs::Dialog;
 use super::{Desktop, PRODUCT, bootwiz};
 
-fn region_color(region: &Region<'_>, palette: &Palette) -> Color32 {
-    match &region.selection {
-        Selection::Free(_) => palette.surface,
-        Selection::Reserved(_) => palette.line,
-        Selection::Partition(id) => {
-            let fs = region
-                .partition
-                .and_then(|partition| partition.filesystem.as_deref())
-                .unwrap_or_default()
-                .to_ascii_lowercase();
-            let tint = if fs.contains("ntfs") || fs.contains("refs") {
-                Color32::from_rgb(58, 143, 226)
-            } else if fs.contains("fat") || fs.contains("swap") {
-                Color32::from_rgb(223, 157, 59)
-            } else if fs.contains("ext") || fs.contains("btrfs") || fs.contains("xfs") {
-                Color32::from_rgb(36, 174, 135)
-            } else if fs.contains("apfs") || fs.contains("hfs") {
-                Color32::from_rgb(171, 120, 236)
-            } else {
-                // New GPT partitions have no filesystem. Keep their swatches
-                // distinct and stable when boundaries move.
-                let colors = [
-                    palette.accent,
-                    Color32::from_rgb(140, 132, 243),
-                    Color32::from_rgb(37, 183, 142),
-                ];
-                let index = id.bytes().map(usize::from).sum::<usize>() % colors.len();
-                colors[index]
-            };
-            palette
-                .panel
-                .lerp_to_gamma(tint, if palette.light { 0.32 } else { 0.40 })
+mod details;
+mod map;
+
+use details::{show_inspector, show_table};
+use map::show_map;
+
+#[derive(Default)]
+pub(super) struct ViewState {
+    compare: bool,
+    zoom: bool,
+    jump_to_history: bool,
+    pub(super) reveal_map: bool,
+}
+
+fn compact(ui: &Ui) -> bool {
+    let screen = ui.ctx().content_rect();
+    screen.height() < 560.0 && screen.width() < 880.0
+}
+
+// Names from the platform can be generic (e.g. "Disk 0"). Always retain
+// the device identifier alongside a more specific hardware model.
+fn device_title(drive: &Drive) -> String {
+    let disk = drive.plan.disk();
+    if !drive.plan.is_image()
+        && !drive.is_inspected()
+        && let Some(model) = disk
+            .model
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
+        // Windows sometimes puts the vendor only in the friendly name.
+        if disk
+            .name
+            .to_ascii_lowercase()
+            .contains(&model.to_ascii_lowercase())
+        {
+            return disk.name.clone();
         }
+        return model.to_owned();
     }
+    drive.label()
+}
+
+fn mode_badge(ui: &mut Ui, drive: &Drive, enabled: bool) -> bool {
+    let palette = wiz_ui::palette(ui.ctx());
+    let (icon, kind, hint) = if drive.plan.is_image() {
+        (
+            Icon::File,
+            "Image draft",
+            "Write a new image file to save the planned layout.",
+        )
+    } else if drive.is_inspected() {
+        (
+            Icon::Lock,
+            "Opened image · Read-only",
+            "Snapshot of an existing file. Open it again to refresh the partition table.",
+        )
+    } else {
+        (
+            Icon::Lock,
+            "Physical drive · Read-only",
+            "Changes affect the plan only. DiskWiz never writes to the physical drive.",
+        )
+    };
+    let mut close = false;
+    if drive.plan.is_image() || drive.is_inspected() {
+        let (label, tooltip) = if drive.plan.is_image() {
+            (
+                "Close draft",
+                "Review before closing this draft (Ctrl/⌘ + W)",
+            )
+        } else {
+            (
+                "Close image",
+                "Close this snapshot and leave the file unchanged (Ctrl/⌘ + W)",
+            )
+        };
+        close = ui
+            .add_enabled(enabled, Button::quiet(Icon::Close, label))
+            .on_hover_text(tooltip)
+            .clicked();
+    }
+    Frame::new()
+        .fill(palette.panel.lerp_to_gamma(palette.accent, 0.12))
+        .inner_margin(Margin::symmetric(10, 5))
+        .corner_radius(6)
+        .show(ui, |ui| {
+            ui.label(RichText::new(kind).color(palette.accent).strong());
+            wiz_ui::icons::show(ui, icon, 16.0, palette.accent);
+        })
+        .response
+        .on_hover_text(hint);
+    close
+}
+
+fn surface(ui: &mut Ui, contents: impl FnOnce(&mut Ui)) {
+    let palette = wiz_ui::palette(ui.ctx());
+    Frame::new()
+        .fill(palette.panel)
+        .stroke(Stroke::new(1.0_f32, palette.line))
+        .corner_radius(9)
+        .inner_margin(Margin::symmetric(13, if compact(ui) { 6 } else { 11 }))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if compact(ui) {
+                ui.spacing_mut().item_spacing.y = 4.0;
+            }
+            contents(ui);
+        });
 }
 
 fn heading(ui: &mut Ui, title: &str, size: f32) {
@@ -75,12 +151,12 @@ impl Desktop {
         let wide = root.available_width() >= 880.0;
         if wide {
             egui::Panel::left("diskwiz-drives")
-                .exact_size(224.0)
+                .exact_size(218.0)
                 .show_separator_line(false)
                 .frame(
                     Frame::new()
-                        .fill(palette.bg)
-                        .inner_margin(Margin::symmetric(13, 16)),
+                        .fill(palette.panel)
+                        .inner_margin(Margin::symmetric(11, 16)),
                 )
                 .show_inside(root, |ui| self.show_drives(ui, enabled));
         }
@@ -96,12 +172,13 @@ impl Desktop {
                     self.show_chooser(ui, enabled);
                     ui.add_space(if short { 2.0 } else { 8.0 });
                 }
-                egui::ScrollArea::vertical()
-                    .id_salt("diskwiz-workspace")
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        self.show_workspace(ui, enabled);
-                    });
+                let mut workspace = egui::ScrollArea::vertical()
+                    .id_salt(("diskwiz-workspace", &self.workspace.current))
+                    .auto_shrink([false, false]);
+                if std::mem::take(&mut self.view.reveal_map) {
+                    workspace = workspace.vertical_scroll_offset(0.0);
+                }
+                workspace.show(ui, |ui| self.show_workspace(ui, enabled));
             });
     }
 
@@ -112,15 +189,23 @@ impl Desktop {
             .show_inside(root, |bar| {
                 bar.leading(|ui| {
                     if ui
-                        .add_enabled(enabled, Button::primary(Icon::Plus, "New image"))
+                        .add_enabled(enabled, Button::secondary(Icon::Plus, "New image"))
                         .clicked()
                     {
                         self.open_dialog(Dialog::image(self.settings.default_image_mib));
                     }
                     if ui
-                        .add_enabled(enabled, Button::quiet(Icon::Refresh, "Refresh drives"))
+                        .add_enabled(enabled, Button::quiet(Icon::Open, "Open image"))
+                        .on_hover_text("Inspect an image file read-only (Ctrl/⌘ + O)")
                         .clicked()
                     {
+                        self.choose_open_image(&ctx);
+                    }
+                    let mut refresh = Button::quiet(Icon::Refresh, "Refresh drives");
+                    if ctx.content_rect().width() < 790.0 {
+                        refresh = refresh.icon_only();
+                    }
+                    if ui.add_enabled(enabled, refresh).clicked() {
                         self.refresh(&ctx);
                     }
                 });
@@ -141,7 +226,7 @@ impl Desktop {
     }
 
     fn show_drives(&mut self, ui: &mut Ui, enabled: bool) {
-        heading(ui, "Drives", 19.0);
+        heading(ui, "Storage", 19.0);
         ui.add_space(7.0);
         egui::ScrollArea::vertical()
             .id_salt("diskwiz-inventory")
@@ -152,7 +237,7 @@ impl Desktop {
                         .workspace
                         .drives
                         .iter()
-                        .filter(|drive| drive.plan.is_image() == image)
+                        .filter(|drive| (drive.plan.is_image() || drive.is_inspected()) == image)
                         .peekable();
                     if entries.peek().is_none() {
                         continue;
@@ -161,16 +246,20 @@ impl Desktop {
                     for drive in entries {
                         let active = Some(&drive.key) == self.workspace.current.as_ref();
                         let disk = drive.plan.disk();
-                        let mut text = if image {
+                        let pending = drive.plan.operations().len();
+                        let mut text = if drive.is_inspected() {
+                            format!("{} · Read-only", bytes(disk.size_bytes))
+                        } else if image && pending > 0 {
                             bytes(disk.size_bytes)
+                        } else if image {
+                            format!("{} · Draft", bytes(disk.size_bytes))
                         } else {
                             format!("{} · {}", bytes(disk.size_bytes), disk.id)
                         };
-                        let pending = drive.plan.operations().len();
                         if pending > 0 {
                             text.push_str(&format!(" · {pending} queued"));
                         }
-                        let label = drive.label();
+                        let label = device_title(drive);
                         let icon = if image { Icon::File } else { Icon::Drive };
                         let mut row = Row::new(&label)
                             .icon(icon)
@@ -182,7 +271,12 @@ impl Desktop {
                         } else if drive.stale() {
                             row = row.error("Layout changed");
                         }
-                        if ui.add_enabled(enabled, row).clicked() && !active {
+                        if ui
+                            .add_enabled(enabled, row)
+                            .on_hover_text(format!("{label}\n{text}"))
+                            .clicked()
+                            && !active
+                        {
                             self.workspace.current = Some(drive.key.clone());
                             self.workspace.notice = None;
                         }
@@ -209,19 +303,41 @@ impl Desktop {
                 self.show_warnings(ui);
                 return;
             }
-            let width = ui.available_width().min(330.0);
+            let reserve = if self.workspace.current().is_some_and(Drive::is_inspected) {
+                362.0
+            } else if self
+                .workspace
+                .current()
+                .is_some_and(|drive| drive.plan.is_image())
+            {
+                265.0
+            } else {
+                230.0
+            } + if self.workspace.warnings.is_empty() {
+                0.0
+            } else {
+                42.0
+            };
+            let width = (ui.available_width() - reserve).min(440.0);
             let drives: Vec<(Option<String>, String)> = self
                 .workspace
                 .drives
                 .iter()
                 .map(|drive| {
                     let disk = drive.plan.disk();
-                    let label = if drive.plan.is_image() {
+                    let label = if compact(ui) && drive.plan.is_image() {
+                        format!(
+                            "{} · {} · {}",
+                            drive.label(),
+                            bytes(disk.size_bytes),
+                            disk.table
+                        )
+                    } else if drive.plan.is_image() || drive.is_inspected() {
                         format!("{} · {}", drive.label(), bytes(disk.size_bytes))
                     } else {
                         format!(
                             "{} · {} · {}",
-                            drive.label(),
+                            device_title(drive),
                             disk.id,
                             bytes(disk.size_bytes)
                         )
@@ -240,9 +356,20 @@ impl Desktop {
                     .changed()
                 {
                     self.workspace.notice = None;
+                    ui.ctx()
+                        .request_discard("Update drive picker width for new target");
                 }
             });
             self.show_warnings(ui);
+            if let Some(drive) = self.workspace.current()
+                && ui
+                    .with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        mode_badge(ui, drive, enabled)
+                    })
+                    .inner
+            {
+                self.request_close_image();
+            }
         });
     }
 
@@ -251,7 +378,12 @@ impl Desktop {
             return;
         }
         let label = format!("Inventory notes ({})", self.workspace.warnings.len());
-        wiz_ui::button::menu(ui, Button::quiet(Icon::Info, &label), |ui| {
+        let button = if ui.ctx().content_rect().width() < 880.0 {
+            Button::icon(Icon::Info, &label)
+        } else {
+            Button::quiet(Icon::Info, &label)
+        };
+        wiz_ui::button::menu(ui, button, |ui| {
             egui::ScrollArea::vertical()
                 .max_height(280.0)
                 .show(ui, |ui| {
@@ -265,29 +397,50 @@ impl Desktop {
 
     fn show_footer(&mut self, root: &mut Ui, enabled: bool) {
         let palette = wiz_ui::palette(root.ctx());
+        let short = compact(root)
+            && self.workspace.job.is_none()
+            && !self
+                .workspace
+                .notice
+                .as_ref()
+                .is_some_and(|notice| notice.error);
         egui::Panel::bottom("diskwiz-footer")
             .show_separator_line(false)
             .frame(
                 Frame::new()
                     .fill(palette.panel)
-                    .inner_margin(Margin::symmetric(14, 9))
+                    .inner_margin(Margin::symmetric(14, if short { 5 } else { 9 }))
                     .stroke(Stroke::new(1.0_f32, palette.line)),
             )
             .show_inside(root, |ui| {
                 let wide = ui.available_width() >= 850.0;
-                if wide {
+                if short {
+                    ui.horizontal(|ui| {
+                        ui.allocate_ui_with_layout(
+                            vec2(ui.available_width() - 380.0, 32.0),
+                            Layout::top_down(Align::Min),
+                            |ui| {
+                                ui.spacing_mut().item_spacing.y = 1.0;
+                                self.show_notice(ui, enabled, true);
+                            },
+                        );
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            self.show_plan_actions(ui, enabled, true)
+                        });
+                    });
+                } else if wide {
                     ui.horizontal(|ui| {
                         let show_image = self
                             .workspace
                             .current()
                             .is_some_and(|drive| drive.plan.is_image());
-                        let reserved = if show_image { 460.0 } else { 480.0 };
+                        let reserved = if show_image { 495.0 } else { 515.0 };
                         let width = (ui.available_width() - reserved).max(0.0);
                         ui.allocate_ui_with_layout(
                             vec2(width, 32.0),
                             Layout::left_to_right(Align::Center),
                             |ui| {
-                                self.show_notice(ui);
+                                self.show_notice(ui, enabled, false);
                             },
                         );
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -297,21 +450,30 @@ impl Desktop {
                 } else {
                     ui.horizontal_wrapped(|ui| self.show_plan_actions(ui, enabled, false));
                     ui.add_space(3.0);
-                    ui.horizontal(|ui| self.show_notice(ui));
+                    ui.horizontal(|ui| self.show_notice(ui, enabled, false));
                 }
             });
     }
 
-    fn show_notice(&self, ui: &mut Ui) {
+    fn show_notice(&mut self, ui: &mut Ui, enabled: bool, stacked: bool) {
         let palette = wiz_ui::palette(ui.ctx());
         let pending = self
             .workspace
             .current()
             .map_or(0, |drive| drive.plan.operations().len());
-        if pending > 0 {
-            let changes = if pending == 1 { "change" } else { "changes" };
-            ui.label(RichText::new(format!("{pending} queued {changes}")).color(palette.accent));
-            ui.separator();
+        if let Some(status) = self.workspace.autosave_status() {
+            let warning = status.starts_with("Autosave");
+            let color = if warning {
+                palette.warning
+            } else {
+                palette.muted
+            };
+            let short = status.split_once(". ").map_or(status, |(first, _)| first);
+            ui.add(egui::Label::new(RichText::new(short).small().color(color)).truncate())
+                .on_hover_text(status);
+            if !stacked {
+                ui.separator();
+            }
         }
         if let Some(job) = &self.workspace.job {
             ui.spinner();
@@ -338,12 +500,18 @@ impl Desktop {
                 )
                 .on_hover_text(&notice.message);
             }
-        } else if let Some(drive) = self.workspace.current()
-            && let Some(last) = drive.plan.operations().last()
-        {
-            let latest = format!("Last change · {}", operation_label(drive, last));
-            ui.add(egui::Label::new(RichText::new(&latest).color(palette.muted)).truncate())
-                .on_hover_text(latest);
+        } else if pending > 0 {
+            let changes = if pending == 1 { "change" } else { "changes" };
+            let link = egui::Link::new(
+                RichText::new(format!("{pending} queued {changes}")).color(palette.accent),
+            );
+            if ui
+                .add_enabled(enabled, link)
+                .on_hover_text("Show plan history")
+                .clicked()
+            {
+                self.view.jump_to_history = true;
+            }
         } else if self
             .workspace
             .current()
@@ -351,7 +519,15 @@ impl Desktop {
         {
             muted(ui, "GPT image draft");
         } else {
-            muted(ui, "Physical drive inventory · Read-only access");
+            let status = if stacked {
+                "Read-only access"
+            } else if self.workspace.current().is_some_and(Drive::is_inspected) {
+                "Opened image · Read-only snapshot"
+            } else {
+                "Physical drive inventory · Read-only access"
+            };
+            ui.add(egui::Label::new(RichText::new(status).color(palette.muted)).truncate())
+                .on_hover_text(status);
         }
     }
 
@@ -359,17 +535,35 @@ impl Desktop {
         let drive = self.workspace.current();
         let pending = drive.map_or(0, |drive| drive.plan.operations().len());
         let image = drive.is_some_and(|drive| drive.plan.is_image());
-        let physical = drive.is_some_and(|drive| !drive.plan.is_image());
+        let physical = drive.is_some_and(|drive| !drive.plan.is_image() && !drive.is_inspected());
         let export = drive.is_some_and(|drive| !drive.stale());
-        let actions = if reversed { [2, 1, 0] } else { [0, 1, 2] };
+        let redo = drive.is_some_and(|drive| drive.editable() && drive.plan.can_redo());
+        let inspected = drive.is_some_and(Drive::is_inspected);
+        let short = compact(ui);
+        let history = |icon, label| {
+            if short {
+                Button::icon(icon, label)
+            } else {
+                Button::quiet(icon, label)
+            }
+        };
+        let actions = if reversed { [2, 1, 3, 0] } else { [0, 3, 1, 2] };
         for action in actions {
             match action {
+                0 | 3 if inspected => continue,
                 0 if ui
-                    .add_enabled(enabled && pending > 0, Button::quiet(Icon::Back, "Undo"))
+                    .add_enabled(enabled && pending > 0, history(Icon::Back, "Undo"))
                     .on_hover_text("Undo the last queued change (Ctrl/⌘ + Z)")
                     .clicked() =>
                 {
                     self.workspace.undo()
+                }
+                3 if ui
+                    .add_enabled(enabled && redo, history(Icon::Forward, "Redo"))
+                    .on_hover_text("Redo the next change (Ctrl/⌘ + Shift + Z or Ctrl + Y)")
+                    .clicked() =>
+                {
+                    self.workspace.redo()
                 }
                 1 if ui
                     .add_enabled(
@@ -411,7 +605,7 @@ impl Desktop {
             let mut empty = Empty::new(
                 Icon::Drive,
                 title,
-                "Choose a physical drive or create a blank GPT image plan.",
+                "Choose a physical drive, open an image or create a new GPT image.",
             )
             .button("New disk image");
             if reading {
@@ -423,56 +617,55 @@ impl Desktop {
             }
             return;
         };
+
         let disk = drive.plan.disk();
         let palette = wiz_ui::palette(ui.ctx());
-        let (icon, kind, hint) = if drive.plan.is_image() {
-            (
-                Icon::File,
-                "Image draft",
-                "Write a new image file to save this layout.",
-            )
-        } else {
-            (
-                Icon::Lock,
-                "Physical drive · Read-only",
-                "Changes affect the plan only. DiskWiz never writes to the physical drive.",
-            )
-        };
-        ui.horizontal(|ui| {
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                Frame::new()
-                    .fill(palette.panel.lerp_to_gamma(palette.accent, 0.12))
-                    .inner_margin(Margin::symmetric(10, 5))
-                    .corner_radius(6)
-                    .show(ui, |ui| {
-                        ui.label(RichText::new(kind).color(palette.accent).strong());
-                        wiz_ui::icons::show(ui, icon, 16.0, palette.accent);
-                    })
-                    .response
-                    .on_hover_text(hint);
-                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                    let title = drive.label();
-                    ui.add(
-                        egui::Label::new(wiz_ui::fonts::heading(ui.ctx(), &title).size(26.0))
-                            .truncate(),
-                    )
-                    .on_hover_text(title);
-                });
-            })
-        });
-        let id = if drive.plan.is_image() {
-            String::new()
-        } else {
-            format!("{} · ", disk.id)
-        };
-        let geometry = format!(
-            "{id}{} · {} · {} bytes per sector",
-            bytes(disk.size_bytes),
-            disk.table,
-            disk.logical_sector_size
-        );
-        ui.add(egui::Label::new(RichText::new(&geometry).color(palette.muted)).truncate())
-            .on_hover_text(geometry);
+        let mut close = false;
+        if ui.ctx().content_rect().width() >= 880.0 {
+            ui.horizontal(|ui| {
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    close = mode_badge(ui, drive, enabled);
+                    ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                        let title = device_title(drive);
+                        let size = if ui.available_width() < 370.0 {
+                            21.0
+                        } else {
+                            26.0
+                        };
+                        ui.add(
+                            egui::Label::new(wiz_ui::fonts::heading(ui.ctx(), &title).size(size))
+                                .truncate(),
+                        )
+                        .on_hover_text(title);
+                    });
+                })
+            });
+        }
+        let mut identity = vec![bytes(disk.size_bytes)];
+        if drive.is_inspected()
+            && let Some(model) = &disk.model
+        {
+            identity.push(model.clone());
+        }
+        if !drive.plan.is_image() && !drive.is_inspected() {
+            identity.push(disk.id.clone());
+            for field in [&disk.media_type, &disk.bus].into_iter().flatten() {
+                if !field.trim().is_empty() && !identity.contains(field) {
+                    identity.push(field.clone());
+                }
+            }
+        }
+        identity.push(disk.table.to_string());
+        identity.push(format!("{} bytes per sector", disk.logical_sector_size));
+        if drive.is_inspected() {
+            let path = disk.id.strip_prefix("image:").unwrap_or(&disk.id);
+            identity.push(path.strip_prefix(r"\\?\").unwrap_or(path).to_owned());
+        }
+        let geometry = identity.join("   ·   ");
+        if !compact(ui) || !drive.plan.is_image() {
+            ui.add(egui::Label::new(RichText::new(&geometry).color(palette.muted)).truncate())
+                .on_hover_text(geometry);
+        }
         if drive.disconnected {
             let _ = Notice::warning(
                 "The drive is disconnected. Undo queued changes to remove this plan.",
@@ -483,7 +676,7 @@ impl Desktop {
                 "The drive layout changed. Undo queued changes to load the latest layout.",
             )
             .show(ui);
-        } else if disk.read_only {
+        } else if disk.read_only && !drive.is_inspected() {
             let _ = Notice::warning("Planning is disabled for this drive.").show(ui);
         } else if disk.table == PartitionTable::Unknown {
             let _ = Notice::warning(
@@ -491,226 +684,75 @@ impl Desktop {
             )
             .show(ui);
         }
-        ui.add_space(5.0);
+        if !compact(ui) {
+            ui.add_space(3.0);
+        }
         let layout = regions(&drive.plan);
         let mut selected = drive.selected.clone();
         let mut dialog = None;
-        card(ui, None, |ui| {
-            text_row(ui, 23.0, |ui| {
-                heading(ui, "Partition map", 18.0);
-                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    let summary = if crate::plan::is_whole_device_volume(disk) {
-                        "Whole-device volume".to_owned()
-                    } else if drive.plan.usable_extent().is_some() {
-                        let free = layout
-                            .iter()
-                            .filter(|r| matches!(r.selection, Selection::Free(_)))
-                            .map(|r| r.size)
-                            .sum();
-                        format!("{} unallocated", bytes(free))
-                    } else {
-                        "Unallocated space unknown".to_owned()
-                    };
-                    muted(ui, summary);
-                    if ui.available_width() > 154.0 {
-                        ui.separator();
-                        let count = disk.partitions.len();
-                        muted(
-                            ui,
-                            if count == 1 {
-                                "1 partition".to_owned()
-                            } else {
-                                format!("{count} partitions")
-                            },
-                        );
-                    }
-                });
-            });
-            disk_map(
+
+        surface(ui, |ui| {
+            show_map(
                 ui,
-                disk.size_bytes,
+                drive,
                 &layout,
                 &mut selected,
                 enabled,
                 self.settings.show_map_labels,
+                &mut self.view,
             );
-            ui.add_space(4.0);
-            let editable = enabled && drive.editable();
-            partition_actions(ui, &layout, selected.as_ref(), editable, &mut dialog);
+            if !compact(ui) {
+                ui.add_space(3.0);
+            }
+            if drive.is_inspected() {
+                muted(ui, "Open the file again to refresh this snapshot.");
+            } else {
+                partition_actions(
+                    ui,
+                    &layout,
+                    selected.as_ref(),
+                    enabled && drive.editable(),
+                    &mut dialog,
+                );
+            }
         });
-        ui.add_space(6.0);
-        if ui.available_width() >= 725.0 {
+        ui.add_space(3.0);
+        if ui.available_width() >= 795.0 {
             ui.horizontal_top(|ui| {
-                let width = ui.available_width();
-                let inspector_width = 264.0;
-                let table_width = (width - inspector_width - ui.spacing().item_spacing.x).max(0.0);
+                let inspector_width = 298.0;
+                let table_width =
+                    ui.available_width() - inspector_width - ui.spacing().item_spacing.x;
                 ui.allocate_ui_with_layout(
                     vec2(table_width, 0.0),
                     Layout::top_down(Align::Min),
-                    |ui| {
-                        show_table(ui, &layout, &mut selected, enabled);
-                    },
+                    |ui| show_table(ui, drive, &layout, &mut selected, enabled),
                 );
                 ui.allocate_ui_with_layout(
                     vec2(inspector_width, 0.0),
                     Layout::top_down(Align::Min),
-                    |ui| {
-                        show_inspector(ui, drive, &layout, selected.as_ref());
-                    },
+                    |ui| show_inspector(ui, drive, &layout, selected.as_ref()),
                 );
             });
         } else {
-            show_table(ui, &layout, &mut selected, enabled);
-            ui.add_space(6.0);
+            show_table(ui, drive, &layout, &mut selected, enabled);
+            ui.add_space(3.0);
             show_inspector(ui, drive, &layout, selected.as_ref());
         }
-        ui.add_space(6.0);
-        show_queue(ui, drive);
+        if !drive.plan.operations().is_empty() || drive.plan.can_redo() {
+            ui.add_space(3.0);
+            let history = ui.scope(|ui| show_queue(ui, drive));
+            if std::mem::take(&mut self.view.jump_to_history) {
+                history.response.scroll_to_me(Some(Align::Min));
+            }
+        }
         if let Some(drive) = self.workspace.current_mut() {
             drive.selected = selected;
         }
-        if let Some(dialog) = dialog {
+        if close {
+            self.request_close_image();
+        } else if let Some(dialog) = dialog {
             self.open_dialog(dialog);
         }
-    }
-}
-
-fn disk_map(
-    ui: &mut Ui,
-    total: u64,
-    regions: &[Region<'_>],
-    selected: &mut Option<Selection>,
-    enabled: bool,
-    labels: bool,
-) {
-    let palette = wiz_ui::palette(ui.ctx());
-    let height = if ui.ctx().content_rect().height() < 560.0 {
-        80.0
-    } else {
-        88.0
-    };
-    let (map, _) = ui.allocate_exact_size(vec2(ui.available_width(), height), Sense::hover());
-    ui.painter().rect_filled(map, 6, palette.surface);
-    if total == 0 {
-        return;
-    }
-    let track = map.shrink(4.0);
-    let x = |byte: u64| {
-        track.left() + track.width() * (byte as f64 / total as f64).clamp(0.0, 1.0) as f32
-    };
-    for region in regions {
-        let rect = Rect::from_min_max(
-            pos2(x(region.start), track.top()),
-            pos2(x(region.start.saturating_add(region.size)), track.bottom()),
-        );
-        if rect.width() <= 0.0 {
-            continue;
-        }
-        let active = selected.as_ref() == Some(&region.selection);
-        let response = ui.interact(
-            rect,
-            ui.id().with(("segment", region.start)),
-            if enabled {
-                Sense::click()
-            } else {
-                Sense::hover()
-            },
-        );
-        response.widget_info(|| {
-            egui::WidgetInfo::selected(
-                egui::WidgetType::SelectableLabel,
-                enabled,
-                active,
-                region.label(),
-            )
-        });
-        if response.clicked() {
-            *selected = Some(region.selection.clone());
-        }
-        let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
-        let mut fill = region_color(region, &palette);
-        if response.hovered() {
-            fill = fill.lerp_to_gamma(palette.strong(), 0.06);
-        }
-        painter.rect_filled(rect, 1, fill);
-        if matches!(region.selection, Selection::Free(_)) {
-            let mut line = rect.left() - rect.height();
-            while line < rect.right() {
-                painter.line_segment(
-                    [
-                        pos2(line, rect.bottom()),
-                        pos2(line + rect.height(), rect.top()),
-                    ],
-                    Stroke::new(1.0_f32, fill.lerp_to_gamma(palette.muted, 0.18)),
-                );
-                line += 10.0;
-            }
-        }
-        painter.vline(
-            rect.left(),
-            rect.y_range(),
-            Stroke::new(1.0_f32, palette.bg),
-        );
-        if active || response.has_focus() {
-            painter.rect_stroke(
-                rect,
-                2,
-                Stroke::new(2.0_f32, palette.accent),
-                egui::StrokeKind::Inside,
-            );
-            if active && rect.width() >= 26.0 {
-                let center = rect.center_top() + vec2(0.0, 4.0);
-                painter.add(egui::Shape::convex_polygon(
-                    vec![
-                        center - vec2(6.0, 2.0),
-                        center + vec2(6.0, -2.0),
-                        center + vec2(0.0, 4.0),
-                    ],
-                    palette.accent,
-                    Stroke::NONE,
-                ));
-            }
-        }
-        if labels && rect.width() >= 64.0 {
-            let size = bytes(region.size);
-            let detail = format!("{size} · {:.1}%", 100.0 * region.size as f64 / total as f64);
-            let font = egui::TextStyle::Small.resolve(ui.style());
-            let detail = painter.layout_no_wrap(detail, font.clone(), palette.text);
-            let detail = if detail.size().x <= rect.width() - 12.0 {
-                detail
-            } else {
-                painter.layout_no_wrap(size, font, palette.text)
-            };
-            let mut job = egui::text::LayoutJob::simple_singleline(
-                region.label().to_owned(),
-                wiz_ui::fonts::font(ui.ctx(), 14.0, wiz_ui::fonts::LABEL),
-                palette.text,
-            );
-            job.wrap = egui::text::TextWrapping::truncate_at_width(rect.width() - 12.0);
-            let title = painter.layout_job(job);
-            let offset = if detail.size().x <= rect.width() - 8.0 {
-                painter.galley(
-                    rect.center() + vec2(-detail.size().x * 0.5, 3.0),
-                    detail,
-                    palette.text,
-                );
-                -10.0
-            } else {
-                0.0
-            };
-            painter.galley(
-                rect.center() + vec2(-title.size().x * 0.5, offset - title.size().y * 0.5),
-                title,
-                palette.text,
-            );
-        }
-        response.on_hover_text(format!(
-            "{} · {}\nStarts at byte {}\n{} bytes",
-            region.label(),
-            bytes(region.size),
-            region.start,
-            region.size
-        ));
     }
 }
 
@@ -796,200 +838,16 @@ fn partition_actions(
     });
 }
 
-fn show_table(
-    ui: &mut Ui,
-    regions: &[Region<'_>],
-    selected: &mut Option<Selection>,
-    enabled: bool,
-) {
-    let palette = wiz_ui::palette(ui.ctx());
-    card(ui, Some("Partitions"), |ui| {
-        // The entire row is a target, including regions narrower than a pixel on the map.
-        ui.spacing_mut().item_spacing.y = 2.0;
-        let width = ui.available_width();
-        let size_width = (width * 0.18).clamp(83.0, 130.0);
-        let fs_width = (width * 0.20).clamp(86.0, 142.0);
-        let name_width = width - 2.0 * size_width - fs_width;
-        let (header, _) = ui.allocate_exact_size(vec2(width, 24.0), Sense::hover());
-        let left = header.left();
-        let columns = [
-            (left + 28.0, name_width - 36.0, Align::Min),
-            (left + name_width, fs_width - 8.0, Align::Min),
-            (
-                header.right() - size_width - 10.0,
-                size_width - 8.0,
-                Align::Max,
-            ),
-            (header.right() - 10.0, size_width - 8.0, Align::Max),
-        ];
-        for ((x, _, align), label) in columns
-            .iter()
-            .zip(["Region", "Filesystem", "Size", "Start"])
-        {
-            ui.painter().text(
-                pos2(*x, header.center().y),
-                Align2([*align, Align::Center]),
-                label,
-                egui::TextStyle::Small.resolve(ui.style()),
-                palette.muted,
-            );
-        }
-        ui.painter().hline(
-            header.x_range(),
-            header.bottom(),
-            Stroke::new(1.0_f32, palette.line),
-        );
-        for region in regions {
-            let (row, response) = ui.allocate_exact_size(
-                vec2(width, 30.0),
-                if enabled {
-                    Sense::click()
-                } else {
-                    Sense::hover()
-                },
-            );
-            if response.clicked() {
-                *selected = Some(region.selection.clone());
-            }
-            let active = Some(&region.selection) == selected.as_ref();
-            let fs = region
-                .partition
-                .and_then(|part| part.filesystem.as_deref())
-                .unwrap_or("—");
-            let size = bytes(region.size);
-            let start = bytes(region.start);
-            let label = format!("{} · {fs} · {size} at {start}", region.label());
-            response.widget_info(|| {
-                egui::WidgetInfo::selected(
-                    egui::WidgetType::SelectableLabel,
-                    enabled,
-                    active,
-                    &label,
-                )
-            });
-            let painter = ui.painter();
-            if active {
-                painter.rect_filled(row, 5, palette.panel.lerp_to_gamma(palette.accent, 0.16));
-                painter.vline(
-                    row.left() + 1.5,
-                    row.shrink(5.0).y_range(),
-                    Stroke::new(3.0_f32, palette.accent),
-                );
-            } else if enabled && response.hovered() {
-                painter.rect_filled(row, 5, palette.hover);
-            }
-            if response.has_focus() {
-                painter.rect_stroke(
-                    row,
-                    5,
-                    Stroke::new(1.0_f32, palette.accent),
-                    egui::StrokeKind::Inside,
-                );
-            }
-            let chip = Rect::from_center_size(pos2(left + 15.0, row.center().y), vec2(11.0, 11.0));
-            let color = region_color(region, &palette);
-            painter.rect_filled(chip, 2, color);
-            painter.rect_stroke(
-                chip,
-                2,
-                Stroke::new(1.0_f32, color.lerp_to_gamma(palette.muted, 0.45)),
-                egui::StrokeKind::Inside,
-            );
-            for (index, ((x, room, align), value)) in columns
-                .iter()
-                .zip([region.label(), fs, &size, &start])
-                .enumerate()
-            {
-                let font = if index == 0 {
-                    wiz_ui::fonts::LABEL
-                } else {
-                    wiz_ui::fonts::REGULAR
-                };
-                let color = if index == 0 && active {
-                    palette.accent
-                } else if index == 3 || value == "—" {
-                    palette.muted
-                } else {
-                    palette.text
-                };
-                let mut job = egui::text::LayoutJob::simple_singleline(
-                    value.to_owned(),
-                    wiz_ui::fonts::font(ui.ctx(), 14.0, font),
-                    color,
-                );
-                job.wrap = egui::text::TextWrapping::truncate_at_width(*room);
-                let text = painter.layout_job(job);
-                let position = Align2([*align, Align::Center])
-                    .anchor_size(pos2(*x, row.center().y), text.size());
-                painter.galley(position.min, text, color);
-            }
-            response.on_hover_text(label);
-        }
-    });
-}
-
-fn detail(ui: &mut Ui, key: &str, value: &str) {
-    text_row(ui, 25.0, |ui| {
-        muted(ui, key);
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            ui.add(egui::Label::new(value).truncate())
-                .on_hover_text(value);
-        });
-    });
-}
-
-fn show_inspector(
-    ui: &mut Ui,
-    drive: &Drive,
-    regions: &[Region<'_>],
-    selected: Option<&Selection>,
-) {
-    let palette = wiz_ui::palette(ui.ctx());
-    card(ui, Some("Region details"), |ui| {
-        let Some(region) = regions
-            .iter()
-            .find(|region| Some(&region.selection) == selected)
-        else {
-            muted(ui, "Select a partition or an unallocated region.");
-            return;
-        };
-        ui.horizontal(|ui| {
-            let (chip, _) = ui.allocate_exact_size(vec2(12.0, 12.0), Sense::hover());
-            ui.painter()
-                .rect_filled(chip, 2, region_color(region, &palette));
-            ui.add(
-                egui::Label::new(wiz_ui::fonts::heading(ui.ctx(), region.label()).size(16.0))
-                    .truncate(),
-            )
-            .on_hover_text(region.label());
-        });
-        let sector = u64::from(drive.plan.disk().logical_sector_size).max(1);
-        detail(ui, "Size", &bytes(region.size));
-        detail(ui, "Start sector", &(region.start / sector).to_string());
-        detail(ui, "Sectors", &(region.size / sector).to_string());
-        if let Some(partition) = region.partition {
-            detail(ui, "Partition ID", &partition.id);
-            if let Some(fs) = &partition.filesystem {
-                detail(ui, "Filesystem", fs);
-            }
-            if partition.protected {
-                ui.colored_label(palette.warning, "Protected partition");
-            }
-            for mount in &partition.mount_points {
-                detail(ui, "Mounted at", mount);
-            }
-        } else if matches!(region.selection, Selection::Reserved(_)) {
-            muted(ui, "Unavailable for partition planning.");
-        }
-    });
-}
-
 fn show_queue(ui: &mut Ui, drive: &Drive) {
+    let palette = wiz_ui::palette(ui.ctx());
     let operations = drive.plan.operations();
-    let title = format!("Queued changes ({})", operations.len());
-    card(ui, None, |ui| {
-        text_row(ui, 23.0, |ui| {
-            heading(ui, &title, 18.0);
+    let undone = drive.plan.redo_operations();
+    surface(ui, |ui| {
+        ui.spacing_mut().item_spacing.y = 3.0;
+        text_row(ui, 22.0, |ui| {
+            wiz_ui::icons::show(ui, Icon::Recent, 17.0, palette.muted);
+            heading(ui, "Plan history", 17.0);
+            ui.label(RichText::new(format!("{} pending", operations.len())).color(palette.accent));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 muted(
                     ui,
@@ -1001,22 +859,17 @@ fn show_queue(ui: &mut Ui, drive: &Drive) {
                 );
             });
         });
-        if operations.is_empty() {
-            muted(
-                ui,
-                if drive.editable() {
-                    "Select a region to plan a partition change."
-                } else {
-                    "No changes planned."
-                },
-            );
-        }
-        ui.spacing_mut().item_spacing.y = 3.0;
-        for (index, operation) in operations.iter().enumerate() {
-            text_row(ui, 18.0, |ui| {
+        for (index, operation) in operations.iter().chain(undone.iter().rev()).enumerate() {
+            let pending = index < operations.len();
+            text_row(ui, 20.0, |ui| {
                 muted(ui, format!("{:02}", index + 1));
                 let label = operation_label(drive, operation);
-                ui.add(egui::Label::new(label.as_str()).truncate())
+                let text = if pending {
+                    RichText::new(&label)
+                } else {
+                    RichText::new(format!("Undone · {label}")).color(palette.muted)
+                };
+                ui.add(egui::Label::new(text).truncate())
                     .on_hover_text(label);
             });
         }
