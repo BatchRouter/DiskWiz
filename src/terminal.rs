@@ -119,6 +119,7 @@ impl App {
         if key.modifiers.contains(KeyModifiers::CONTROL) {
             match key.code {
                 KeyCode::Char('z') if self.workspace.job.is_none() => self.undo(),
+                KeyCode::Char('y') if self.workspace.job.is_none() => self.redo(),
                 KeyCode::Char(',') => self.settings(),
                 _ => {}
             }
@@ -138,6 +139,7 @@ impl App {
             KeyCode::Char('q') => self.quit(),
             _ if self.workspace.job.is_some() => {}
             KeyCode::F(5) | KeyCode::Char('f') => self.workspace.refresh(|| {}),
+            KeyCode::Char('o') => self.form(FormKind::Open, vec![Input::new("Path", "")]),
             KeyCode::Char('n') => {
                 self.form(
                     FormKind::NewImage,
@@ -148,6 +150,7 @@ impl App {
             KeyCode::Char('r') => self.edit_partition('r'),
             KeyCode::Char('d') | KeyCode::Delete => self.edit_partition('d'),
             KeyCode::Char('u') => self.undo(),
+            KeyCode::Char('U') => self.redo(),
             KeyCode::Char('e') => self.output_path(false),
             KeyCode::Char('w') => self.output_path(true),
             _ => {}
@@ -167,6 +170,7 @@ impl App {
                     let drive = &self.workspace.drives[shifted(index, self.workspace.drives.len())];
                     if Some(&drive.key) != self.workspace.current.as_ref() {
                         self.workspace.current = Some(drive.key.clone());
+                        self.workspace.notice = None;
                         self.reset_scroll();
                     }
                 }
@@ -302,8 +306,21 @@ impl App {
         self.reset_scroll();
     }
 
+    fn redo(&mut self) {
+        self.workspace.redo();
+        self.reset_scroll();
+    }
+
     fn submit(&mut self, form: &Form) -> Result<(), String> {
         match &form.kind {
+            FormKind::Open => {
+                let path = &form.fields[0].value;
+                if path.trim().is_empty() {
+                    return Err("Enter the path to an IMG or VHDX file.".into());
+                }
+                self.workspace.open_image(path.into(), || {});
+                self.pane = Pane::Regions;
+            }
             FormKind::NewImage => {
                 self.workspace.new_image(form.fields[0].parse_size()?)?;
                 self.pane = Pane::Regions;
@@ -333,8 +350,12 @@ impl App {
                     .plan
                     .disk()
                     .size_bytes;
+                let (resolved, available) = crate::image::check_image_output(&path, size)
+                    .map_err(|error| error.to_string())?;
                 self.dialog = Some(Dialog::Write {
                     path,
+                    resolved,
+                    available,
                     size,
                     scroll: 0,
                 });

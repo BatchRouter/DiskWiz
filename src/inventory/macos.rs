@@ -1,4 +1,4 @@
-use super::{Disk, Inventory, Partition, PartitionTable, ordered};
+use super::{Disk, Inventory, Partition, PartitionTable, finalize_inventory};
 use crate::DiskWizError;
 use serde::Deserialize;
 
@@ -49,6 +49,8 @@ struct Info {
     device_identifier: Option<String>,
     parent_whole_disk: Option<String>,
     media_name: Option<String>,
+    bus_protocol: Option<String>,
+    solid_state: Option<bool>,
     device_block_size: Option<u32>,
     total_size: Option<u64>,
     partition_map_partition_offset: Option<u64>,
@@ -58,6 +60,9 @@ struct Info {
     filesystem_type: Option<String>,
     mount_point: Option<String>,
     bootable: Option<bool>,
+    encrypted: Option<bool>,
+    #[serde(rename = "APFSEncrypted")]
+    apfs_encrypted: Option<bool>,
     #[serde(rename = "RAIDMaster")]
     raid_master: Option<bool>,
     #[serde(rename = "RAIDSlice")]
@@ -89,6 +94,11 @@ pub(super) fn parse(
                 .unwrap_or(&disk_id)
                 .to_owned(),
             id: disk_id,
+            model: info.media_name.filter(|name| !name.trim().is_empty()),
+            media_type: info
+                .solid_state
+                .map(|solid| if solid { "SSD" } else { "HDD" }.into()),
+            bus: info.bus_protocol.filter(|bus| !bus.trim().is_empty()),
             size_bytes: info.total_size.or(device.size).unwrap_or(0),
             logical_sector_size: info.device_block_size.unwrap_or(0),
             table: match device.content.as_deref() {
@@ -125,20 +135,12 @@ pub(super) fn parse(
                     .push(format!("Partition offset is unavailable for {id}"));
             }
             let kind = details.content.as_deref().or(partition.content.as_deref());
+            let reason = details.protection_reason(kind);
             let mount_points: Vec<_> = details
                 .mount_point
                 .into_iter()
                 .filter(|point| !point.is_empty())
                 .collect();
-            let protected = !mount_points.is_empty()
-                || details.bootable.unwrap_or(false)
-                || details.raid_master.unwrap_or(false)
-                || details.raid_slice.unwrap_or(false)
-                || !details.writable_media.or(details.writable).unwrap_or(false)
-                || !matches!(
-                    kind,
-                    Some("Apple_HFS" | "Microsoft Basic Data" | "DOS_FAT_32" | "Linux Filesystem")
-                );
             disk.partitions.push(Partition {
                 name: partition
                     .volume_name
@@ -149,13 +151,48 @@ pub(super) fn parse(
                 size_bytes: details.total_size.or(partition.size).unwrap_or(0),
                 filesystem: details.filesystem_type,
                 mount_points,
-                protected,
+                protected: reason.is_some(),
+                protection_reason: reason.map(str::to_owned),
             });
         }
         inventory.disks.push(disk);
     }
-    ordered(&mut inventory);
+    finalize_inventory(&mut inventory);
     Ok(inventory)
+}
+
+impl Info {
+    fn protection_reason(&self, kind: Option<&str>) -> Option<&'static str> {
+        if self.encrypted == Some(true) || self.apfs_encrypted == Some(true) {
+            return Some("This volume is encrypted.");
+        }
+        if self.raid_master == Some(true) || self.raid_slice == Some(true) {
+            return Some("Part of a RAID array.");
+        }
+        match kind {
+            Some("EFI") => return Some("EFI system partition for computer startup."),
+            Some("Apple_APFS_Recovery" | "Apple_Recovery") => {
+                return Some("macOS recovery partition.");
+            }
+            Some("Apple_APFS_ISC") => return Some("Reserved for Mac startup and security."),
+            Some("Apple_APFS") => return Some("APFS container for macOS volumes."),
+            Some("Apple_Boot") => return Some("Reserved for Mac startup or recovery."),
+            _ => {}
+        }
+        if self.bootable == Some(true) {
+            return Some("macOS marks this partition as bootable.");
+        }
+        match self.writable_media.or(self.writable) {
+            None => Some("macOS could not confirm write access."),
+            Some(false) => Some("macOS reports this partition is read-only."),
+            Some(true) => match kind {
+                Some("Apple_HFS" | "Microsoft Basic Data" | "DOS_FAT_32" | "Linux Filesystem") => {
+                    None
+                }
+                _ => Some("DiskWiz cannot edit this partition type."),
+            },
+        }
+    }
 }
 
 fn valid_identifier(id: &str) -> bool {
@@ -199,9 +236,47 @@ mod tests {
         assert!(report.warnings.is_empty());
         assert_eq!(report.disks[0].logical_sector_size, 4096);
         assert_eq!(report.disks[0].table, PartitionTable::Gpt);
+        assert_eq!(report.disks[0].model.as_deref(), Some("Synthetic disk"));
+        assert!(report.disks[0].media_type.is_none());
         let partition = &report.disks[0].partitions[0];
         assert_eq!(partition.start_bytes, 524_312_576);
         assert!(partition.protected);
+        assert!(
+            partition
+                .protection_reason
+                .as_deref()
+                .unwrap()
+                .contains("APFS")
+        );
+    }
+
+    #[test]
+    fn diskutil_reports_the_bus_medium_and_encrypted_volume() {
+        let listing = include_bytes!("../../tests/fixtures/macos-list.plist");
+        let report = parse(listing, |id| {
+            let bytes = match id {
+                "disk3" => include_str!("../../tests/fixtures/macos-disk.plist").replace(
+                    "</dict>",
+                    "<key>SolidState</key><true/><key>BusProtocol</key><string>USB</string></dict>",
+                ),
+                "disk3s1" => include_str!("../../tests/fixtures/macos-partition.plist")
+                    .replace("</dict>", "<key>APFSEncrypted</key><true/></dict>"),
+                _ => panic!("unexpected identifier"),
+            };
+            Ok(bytes.into_bytes())
+        })
+        .unwrap();
+        let disk = &report.disks[0];
+        assert_eq!(disk.bus.as_deref(), Some("USB"));
+        assert_eq!(disk.media_type.as_deref(), Some("SSD"));
+        assert!(disk.partitions[0].protected);
+        assert!(
+            disk.partitions[0]
+                .protection_reason
+                .as_deref()
+                .unwrap()
+                .contains("encrypted")
+        );
     }
 
     #[test]

@@ -125,6 +125,7 @@ impl Input {
 }
 
 pub(super) enum FormKind {
+    Open,
     NewImage,
     Create {
         start: u64,
@@ -177,6 +178,8 @@ pub(super) enum Dialog {
     },
     Write {
         path: PathBuf,
+        resolved: PathBuf,
+        available: u64,
         size: u64,
         scroll: usize,
     },
@@ -305,8 +308,9 @@ impl Dialog {
                 }
                 return true;
             }
-            Self::Write { path, .. } if confirm(key) => {
-                app.workspace.write_image(path.clone(), || {});
+            Self::Write { path, resolved, .. } if confirm(key) => {
+                app.workspace
+                    .write_reviewed_image(path.clone(), resolved.clone(), || {});
                 return true;
             }
             Self::Quit { .. } if confirm(key) => {

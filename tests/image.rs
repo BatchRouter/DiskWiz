@@ -44,6 +44,12 @@ fn new_image_has_matching_primary_and_backup_gpt_with_valid_checksums() {
         assert_eq!(&header[..8], b"EFI PART");
         assert_eq!(le_u64(&header, 24), current);
         assert_eq!(le_u64(&header, 32), other);
+        assert_eq!(le_u64(&header, 40), 2048);
+        assert_eq!(le_u64(&header, 48), last - 33);
+        assert_eq!(
+            le_u64(&header, 72),
+            if current == 1 { 2 } else { last - 32 }
+        );
         let mut bytes = header[..92].to_vec();
         let checksum = le_u32(&bytes, 16);
         bytes[16..20].fill(0);
@@ -70,6 +76,77 @@ fn new_image_has_matching_primary_and_backup_gpt_with_valid_checksums() {
 }
 
 #[test]
+fn insufficient_space_blocks_image_creation_without_leaving_a_draft() {
+    let fixture = tempfile::tempdir().unwrap();
+    let image = fixture.path().join("too-large.img");
+    let size = i64::MAX as u64 - 511;
+    let plan = Plan::new_image(size).unwrap();
+    let error = create_image(&image, &plan).unwrap_err().to_string();
+    assert!(error.contains("Not enough space"), "{error}");
+    assert!(error.contains(&size.to_string()) && error.contains("available"));
+    assert_eq!(fs::read_dir(fixture.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn ambiguous_paths_are_rejected_without_creating_a_file_or_draft() {
+    let fixture = tempfile::tempdir().unwrap();
+    let plan = Plan::new_image(2 * MIB).unwrap();
+    for path in [
+        "disk.img/",
+        "disk.img/.",
+        "disk.img\n.img",
+        "other.json",
+        "bad\0.img",
+    ] {
+        assert!(
+            create_image(&fixture.path().join(path), &plan).is_err(),
+            "{path:?}"
+        );
+    }
+    for path in ["data.json/", "data.json/.", "other.img", "bad\0.json"] {
+        assert!(
+            write_plan(&fixture.path().join(path), &plan).is_err(),
+            "{path:?}"
+        );
+    }
+    let missing = fixture.path().join("missing/plan.json");
+    let error = write_plan(&missing, &plan).unwrap_err();
+    assert!(error.to_string().contains("missing"));
+    assert_eq!(fs::read_dir(fixture.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn successful_exports_leave_only_the_requested_files() {
+    let fixture = tempfile::tempdir().unwrap();
+    let plan = Plan::new_image(2 * MIB).unwrap();
+    let image = fixture.path().join("disk.IMG");
+    let json = fixture.path().join("plan.JSON");
+    create_image(&image, &plan).unwrap();
+    write_plan(&json, &plan).unwrap();
+    assert_eq!(
+        fs::read_to_string(&json).unwrap().trim_end(),
+        plan.export_json().unwrap()
+    );
+    assert_eq!(fs::read_dir(fixture.path()).unwrap().count(), 2);
+    for path in [image, json] {
+        let meta = fs::symlink_metadata(&path).unwrap();
+        assert!(meta.is_file());
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::MetadataExt;
+            const FILE_ATTRIBUTE_TEMPORARY: u32 = 0x100;
+            assert_eq!(meta.file_attributes() & FILE_ATTRIBUTE_TEMPORARY, 0);
+            assert!(!meta.permissions().readonly());
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(meta.permissions().mode() & 0o077, 0);
+        }
+    }
+}
+
+#[test]
 fn existing_files_are_never_overwritten_and_physical_plans_cannot_write_images() {
     let fixture = tempfile::tempdir().unwrap();
     let image = fixture.path().join("exists.img");
@@ -85,6 +162,9 @@ fn existing_files_are_never_overwritten_and_physical_plans_cannot_write_images()
     let physical = Plan::new(Disk {
         id: "synthetic".into(),
         name: "Synthetic".into(),
+        model: None,
+        media_type: None,
+        bus: None,
         size_bytes: 2 * MIB,
         logical_sector_size: 512,
         table: PartitionTable::Gpt,

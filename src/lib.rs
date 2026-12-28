@@ -6,6 +6,7 @@ mod cli;
 #[cfg(feature = "desktop")]
 mod desktop;
 mod image;
+mod inspect;
 mod inventory;
 mod plan;
 mod terminal;
@@ -18,6 +19,7 @@ use std::fmt;
 use std::io;
 
 pub use image::{create_image, write_plan};
+pub use inspect::inspect_image;
 pub use inventory::{Disk, Inventory, Partition, PartitionTable, inventory};
 pub use plan::{Extent, Operation, Plan};
 

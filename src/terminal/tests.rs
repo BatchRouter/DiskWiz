@@ -81,6 +81,19 @@ fn editor_uses_the_same_plan_to_export_and_write_a_real_image() {
     );
     press(&mut app, 'u');
 
+    assert!(app.workspace.current().unwrap().plan.can_redo());
+    press(&mut app, 'U');
+    assert!(
+        app.workspace
+            .current()
+            .unwrap()
+            .plan
+            .disk()
+            .partitions
+            .is_empty()
+    );
+    press(&mut app, 'u');
+
     press(&mut app, 'e');
     field(&mut app, json.to_str().unwrap());
     key(&mut app, KeyCode::Enter);
@@ -102,6 +115,12 @@ fn editor_uses_the_same_plan_to_export_and_write_a_real_image() {
     field(&mut app, image.to_str().unwrap());
     key(&mut app, KeyCode::Enter);
     assert!(!image.with_extension("img").exists());
+    assert!(render(&mut app, 96, 28).contains("Available"));
+    app.handle(Event::Key(KeyEvent::new(
+        KeyCode::Char('y'),
+        KeyModifiers::CONTROL,
+    )));
+    assert!(app.workspace.job.is_none());
     press(&mut app, 'y');
     press(&mut app, 'q');
     assert!(!app.exit);
@@ -130,6 +149,33 @@ fn editor_uses_the_same_plan_to_export_and_write_a_real_image() {
 }
 
 #[test]
+fn opening_a_disk_image_is_read_only_and_preserves_the_draft() {
+    let mut app = App::default();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("layout.img");
+    crate::create_image(&path, &Plan::new_image(4 * MIB).unwrap()).unwrap();
+    let before = std::fs::read(&path).unwrap();
+    app.workspace.new_image(16 * MIB).unwrap();
+    press(&mut app, 'o');
+    field(&mut app, path.to_str().unwrap());
+    key(&mut app, KeyCode::Enter);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while app.workspace.job.is_some() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(5));
+        app.workspace.poll_job();
+    }
+    let drive = app.workspace.current().unwrap();
+    assert!(drive.is_inspected() && !drive.editable());
+    assert_eq!(app.workspace.drives.len(), 2);
+    for action in ['w', 'c', 'r', 'd'] {
+        press(&mut app, action);
+        assert!(app.dialog.is_none());
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+}
+
+#[test]
 fn fixture_inventory_exposes_notes_and_prevents_edits_until_stale_changes_are_undone() {
     let mut disk = Plan::new_image(64 * MIB).unwrap().disk().clone();
     disk.id = "fixture-disk".into();
@@ -142,6 +188,7 @@ fn fixture_inventory_exposes_notes_and_prevents_edits_until_stale_changes_are_un
         filesystem: Some("FAT32".into()),
         mount_points: vec!["/efi".into()],
         protected: true,
+        protection_reason: Some("EFI system partition".into()),
     });
     let mut app = App::default();
     app.workspace.replace_inventory(Inventory {
