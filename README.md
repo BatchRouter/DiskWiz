@@ -22,10 +22,10 @@ scoop install https://raw.githubusercontent.com/BatchRouter/StartWiz/main/bucket
 **macOS and Linux · Terminal**
 
 ```sh
-installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/DiskWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.2.1
+installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/DiskWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.3.0
 ```
 
-The commands install v0.2.1 and verify the downloaded archives. The Windows location and shortcut below apply to the standalone installer.
+The commands install v0.3.0 and verify the downloaded archives. The Windows location and shortcut below apply to the standalone installer.
 
 <details>
 <summary>Standalone Windows installer and app locations</summary>
@@ -34,7 +34,7 @@ Download and run the standalone Windows installer from a folder where you can sa
 
 ```powershell
 Invoke-WebRequest 'https://batchrouter.github.io/DiskWiz/install.ps1' -UseBasicParsing -OutFile install.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.2.1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.3.0
 ```
 
 The Windows installer uses `%LOCALAPPDATA%\DiskWiz` and creates a Start Menu shortcut. Linux and macOS put both commands in `${XDG_BIN_HOME:-$HOME/.local/bin}`. The macOS installer places `DiskWiz.app` in `~/Applications`. Add the CLI directory to `PATH` and run `dwz --version` to verify it. Use `dwz desktop`, the Start Menu shortcut, or the macOS app bundle to launch the desktop editor. The Linux GUI needs OpenGL and an X11 or Wayland desktop session.
@@ -43,18 +43,18 @@ The Windows installer uses `%LOCALAPPDATA%\DiskWiz` and creates a Start Menu sho
 
 ### Downloads
 
-The table lists the files for [DiskWiz 0.2.2](https://github.com/BatchRouter/DiskWiz/releases/tag/v0.2.2). Until it is published, use the [latest stable release](https://github.com/BatchRouter/DiskWiz/releases/latest) or the pinned installer commands above.
+These downloads are for [DiskWiz 0.3.0](https://github.com/BatchRouter/DiskWiz/releases/tag/v0.3.0). For the latest published build, see [Releases](https://github.com/BatchRouter/DiskWiz/releases/latest).
 
 | System | Installer | Without installing |
 | --- | --- | --- |
-| Every system, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [DiskWiz-Setup.ewz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/DiskWiz-Setup.ewz) |  |
-| Windows x64 | [Setup](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-0.2.2-x86_64-pc-windows-msvc.zip) |
-| Windows ARM64 | [Setup](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-0.2.2-aarch64-pc-windows-msvc.zip) |
-| macOS 11 or later | [Disk image](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-macos-universal.dmg), [Package](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-macos-universal.pkg) | [Apple silicon](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-0.2.2-aarch64-apple-darwin.tar.gz), [Intel](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-0.2.2-x86_64-apple-darwin.tar.gz) |
-| Linux x64 | [DEB](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-linux-x64.deb), [RPM](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-linux-x64.AppImage), [tar.gz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-0.2.2-x86_64-unknown-linux-gnu.tar.gz) |
-| Linux ARM64 | [DEB](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-linux-arm64.deb), [RPM](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-linux-arm64.rpm) | [AppImage](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-linux-arm64.AppImage), [tar.gz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/diskwiz-0.2.2-aarch64-unknown-linux-gnu.tar.gz) |
+| Every system, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [DiskWiz-Setup.ewz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/DiskWiz-Setup.ewz) |  |
+| Windows x64 | [Setup](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-0.3.0-x86_64-pc-windows-msvc.zip) |
+| Windows ARM64 | [Setup](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-0.3.0-aarch64-pc-windows-msvc.zip) |
+| macOS 11 or later | [Disk image](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-macos-universal.dmg), [Package](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-macos-universal.pkg) | [Apple silicon](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-0.3.0-aarch64-apple-darwin.tar.gz), [Intel](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-0.3.0-x86_64-apple-darwin.tar.gz) |
+| Linux x64 | [DEB](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-linux-x64.deb), [RPM](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-linux-x64.AppImage), [tar.gz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-0.3.0-x86_64-unknown-linux-gnu.tar.gz) |
+| Linux ARM64 | [DEB](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-linux-arm64.deb), [RPM](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-linux-arm64.rpm) | [AppImage](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-linux-arm64.AppImage), [tar.gz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-0.3.0-aarch64-unknown-linux-gnu.tar.gz) |
 
-The Windows setup, DEB and RPM put DiskWiz in the app menu and `dwz` on your `PATH`. On macOS every file has the app, and the package also puts the commands on your `PATH`. [SHA256SUMS](https://github.com/BatchRouter/DiskWiz/releases/download/v0.2.2/SHA256SUMS) lists the checksum of every file. The programs are not signed by Microsoft or Apple, so your system can warn when you open one. On Linux you need glibc 2.35 or later and OpenGL.
+The Windows setup, DEB and RPM put DiskWiz in the app menu and `dwz` on your `PATH`. On macOS every file has the app, and the package also puts the commands on your `PATH`. [SHA256SUMS](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/SHA256SUMS) lists the checksum of every file. The programs are not signed by Microsoft or Apple, so your system can warn when you open one. On Linux you need glibc 2.35 or later and OpenGL.
 
 [Website](https://batchrouter.github.io/DiskWiz/) · [Downloads](https://github.com/BatchRouter/DiskWiz/releases) · [Docs](https://batchrouter.github.io/DocWiz/diskwiz/) · [Contribute](CONTRIBUTING.md)
 
