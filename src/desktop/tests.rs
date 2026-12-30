@@ -1031,6 +1031,32 @@ fn physical_review_closes_without_starting_a_write() {
 }
 
 #[test]
+fn the_sample_never_offers_to_start_the_usb_writer() {
+    for width in [590.0, 1240.0] {
+        let ctx = Context::default();
+        ctx.enable_accesskit();
+        wiz_ui::configure_product_local(&ctx, PRODUCT);
+        let mut app = Desktop::default();
+        app.open_sample();
+        app.refresh(&ctx);
+        assert!(app.workspace.job.is_none());
+        frame(&mut app, &ctx, width, vec![]);
+        let tree = frame(&mut app, &ctx, width, vec![]);
+        assert!(
+            !tree
+                .nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Physical drive"))
+        );
+        click(&mut app, &ctx, width, bounds(&tree, "Sample layout"));
+        frame(&mut app, &ctx, width, vec![]);
+        let menu = frame(&mut app, &ctx, width, vec![]);
+        bounds(&menu, "Copy drive ID");
+        assert!(disabled(&menu, "Open BootWiz"));
+    }
+}
+
+#[test]
 fn sample_uses_an_in_memory_fixture_for_review() {
     let mut app = Desktop::default();
     app.open_sample();
