@@ -181,6 +181,8 @@ fn fixture_inventory_exposes_notes_and_prevents_edits_until_stale_changes_are_un
     disk.id = "fixture-disk".into();
     disk.name = "Fixture\x1b[2J disk".into();
     disk.partitions.push(Partition {
+        partition_token: None,
+        write_blocked: false,
         id: "fixture-efi".into(),
         name: "EFI".into(),
         start_bytes: MIB,

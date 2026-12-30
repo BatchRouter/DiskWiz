@@ -22,10 +22,10 @@ scoop install https://raw.githubusercontent.com/BatchRouter/StartWiz/main/bucket
 **macOS and Linux · Terminal**
 
 ```sh
-installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/DiskWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.3.0
+installer=$(curl -q -fsSL --proto '=https' --proto-redir '=https' https://batchrouter.github.io/DiskWiz/install.sh) && [ -n "$installer" ] && sh -c "$installer" sh v0.4.0
 ```
 
-The commands install v0.3.0 and verify the downloaded archives. The Windows location and shortcut below apply to the standalone installer.
+The commands install v0.4.0 and verify the downloaded archives. The Windows location and shortcut below apply to the standalone installer.
 
 <details>
 <summary>Standalone Windows installer and app locations</summary>
@@ -34,7 +34,7 @@ Download and run the standalone Windows installer from a folder where you can sa
 
 ```powershell
 Invoke-WebRequest 'https://batchrouter.github.io/DiskWiz/install.ps1' -UseBasicParsing -OutFile install.ps1
-powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.3.0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\install.ps1 v0.4.0
 ```
 
 The Windows installer uses `%LOCALAPPDATA%\DiskWiz` and creates a Start Menu shortcut. Linux and macOS put both commands in `${XDG_BIN_HOME:-$HOME/.local/bin}`. The macOS installer places `DiskWiz.app` in `~/Applications`. Add the CLI directory to `PATH` and run `dwz --version` to verify it. Use `dwz desktop`, the Start Menu shortcut, or the macOS app bundle to launch the desktop editor. The Linux GUI needs OpenGL and an X11 or Wayland desktop session.
@@ -43,24 +43,24 @@ The Windows installer uses `%LOCALAPPDATA%\DiskWiz` and creates a Start Menu sho
 
 ### Downloads
 
-These downloads are for [DiskWiz 0.3.0](https://github.com/BatchRouter/DiskWiz/releases/tag/v0.3.0). For the latest published build, see [Releases](https://github.com/BatchRouter/DiskWiz/releases/latest).
+These downloads are for [DiskWiz 0.4.0](https://github.com/BatchRouter/DiskWiz/releases/tag/v0.4.0). For the latest published build, see [Releases](https://github.com/BatchRouter/DiskWiz/releases/latest).
 
 | System | Installer | Without installing |
 | --- | --- | --- |
-| Every system, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [DiskWiz-Setup.ewz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/DiskWiz-Setup.ewz) |  |
-| Windows x64 | [Setup](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-0.3.0-x86_64-pc-windows-msvc.zip) |
-| Windows ARM64 | [Setup](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-0.3.0-aarch64-pc-windows-msvc.zip) |
-| macOS 11 or later | [Disk image](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-macos-universal.dmg), [Package](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-macos-universal.pkg) | [Apple silicon](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-0.3.0-aarch64-apple-darwin.tar.gz), [Intel](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-0.3.0-x86_64-apple-darwin.tar.gz) |
-| Linux x64 | [DEB](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-linux-x64.deb), [RPM](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-linux-x64.AppImage), [tar.gz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-0.3.0-x86_64-unknown-linux-gnu.tar.gz) |
-| Linux ARM64 | [DEB](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-linux-arm64.deb), [RPM](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-linux-arm64.rpm) | [AppImage](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-linux-arm64.AppImage), [tar.gz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/diskwiz-0.3.0-aarch64-unknown-linux-gnu.tar.gz) |
+| Every system, with [ExeWiz](https://github.com/BatchRouter/ExeWiz) | [DiskWiz-Setup.ewz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/DiskWiz-Setup.ewz) |  |
+| Windows x64 | [Setup](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-windows-x64-setup.exe) | [ZIP](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-0.4.0-x86_64-pc-windows-msvc.zip) |
+| Windows ARM64 | [Setup](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-windows-arm64-setup.exe) | [ZIP](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-0.4.0-aarch64-pc-windows-msvc.zip) |
+| macOS 11 or later | [Disk image](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-macos-universal.dmg), [Package](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-macos-universal.pkg) | [Apple silicon](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-0.4.0-aarch64-apple-darwin.tar.gz), [Intel](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-0.4.0-x86_64-apple-darwin.tar.gz) |
+| Linux x64 | [DEB](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-linux-x64.deb), [RPM](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-linux-x64.rpm) | [AppImage](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-linux-x64.AppImage), [tar.gz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-0.4.0-x86_64-unknown-linux-gnu.tar.gz) |
+| Linux ARM64 | [DEB](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-linux-arm64.deb), [RPM](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-linux-arm64.rpm) | [AppImage](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-linux-arm64.AppImage), [tar.gz](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/diskwiz-0.4.0-aarch64-unknown-linux-gnu.tar.gz) |
 
-The Windows setup, DEB and RPM put DiskWiz in the app menu and `dwz` on your `PATH`. On macOS every file has the app, and the package also puts the commands on your `PATH`. [SHA256SUMS](https://github.com/BatchRouter/DiskWiz/releases/download/v0.3.0/SHA256SUMS) lists the checksum of every file. The programs are not signed by Microsoft or Apple, so your system can warn when you open one. On Linux you need glibc 2.35 or later and OpenGL.
+The Windows setup, DEB and RPM put DiskWiz in the app menu and `dwz` on your `PATH`. On macOS every file has the app, and the package also puts the commands on your `PATH`. [SHA256SUMS](https://github.com/BatchRouter/DiskWiz/releases/download/v0.4.0/SHA256SUMS) lists the checksum of every file. The programs are not signed by Microsoft or Apple, so your system can warn when you open one. On Linux you need glibc 2.35 or later and OpenGL.
 
 [Website](https://batchrouter.github.io/DiskWiz/) · [Downloads](https://github.com/BatchRouter/DiskWiz/releases) · [Docs](https://batchrouter.github.io/DocWiz/diskwiz/) · [Contribute](CONTRIBUTING.md)
 
 ![DiskWiz showing two planned partitions and unallocated space on a GPT image](docs/assets/app-preview.png)
 
-Before and after queuing two partitions in a sample 512 MiB image. These previews and the features below describe the source tree. Published builds can differ.
+Before and after planning two partitions in a 512 MiB sample image.
 
 ## Quick start
 
@@ -105,9 +105,17 @@ Both editors follow the palette selected in [ShellWiz](https://github.com/BatchR
 - Try creating, deleting or resizing partitions in memory. **Compare** aligns the original and planned layouts. Review the history, undo with Ctrl+Z, redo with Ctrl+Shift+Z or Ctrl+Y, or export the plan as JSON. Use Command on macOS. A new edit clears redo.
 - Use **Open image** (Ctrl+O) to inspect a local IMG or VHDX file without mounting it. Close with Ctrl+W and reopen to refresh the snapshot. Closing a draft asks for confirmation.
 - Select **New image** to start a blank GPT draft. Drag the boundary or enter a size. Review the destination, exact size, partitions and available space before writing. The new image contains the layout only. DiskWiz does not format filesystems or copy files from physical drives.
-- Select **Open BootWiz** on a physical drive to launch [BootWiz](https://github.com/BatchRouter/BootWiz) or open its installation page. DiskWiz does not pass the selected drive or issue a USB write.
+- Select **Open BootWiz** on a physical drive to launch [BootWiz](https://github.com/BatchRouter/BootWiz) or open its installation page. DiskWiz sends no drive selection to BootWiz. On Windows, launch BootWiz separately if DiskWiz cannot verify standard account permissions.
 
 [Example drive and protection details](docs/assets/drive-details.png) · [Resize preview](docs/assets/resize.png) · [Terminal controls](docs/terminal.md)
+
+### Review a drive plan
+
+In the desktop editor, right-click a drive in the list or choose **Physical drive** to copy its ID or open BootWiz separately. Right-click a partition or an unallocated area to see the actions for that selection. The same actions are available from the region controls. Select a partition and check the reported mount points, offset and protection reason before queuing an edit.
+
+Choose **Review…** to replay the pending changes in order, including the original sizes and exact byte offsets. **Done** closes the review and keeps the draft. **Export changes** saves the plan as JSON. You can model deleting a mounted or protected partition only after acknowledging the warning in the desktop planner. The exported operation is called `delete_protected`. Treat plans as review documents. Older versions can reject a draft containing this operation. Windows boot, system and write-protected partitions stay blocked.
+
+To try the desktop editor with a sample drive, set `DISKWIZ_SAMPLE=1` for one run and open `dwz desktop`. The app shows a sample plan, skips automatic drive discovery and keeps draft recovery off for that session. Close the sample and clear the variable to return to the ordinary inventory.
 
 ### Safety and recovery
 
@@ -119,7 +127,7 @@ Output requires a new filename. DiskWiz checks free space for the full image and
 
 The desktop app saves drafts locally in `DiskWiz/drafts-v1.json` under `%LOCALAPPDATA%` on Windows, `~/Library/Application Support` on macOS or `${XDG_STATE_HOME:-$HOME/.local/state}` on Linux. Recovery includes the operation queue and original layout for physical plans, including labels and mount points. It omits opened images, redo history, output paths and confirmations. Limits are 32 drafts, 4,096 operations in total and 1 MiB.
 
-**Restore** reopens plans for review. Physical plans require a matching inventory. Check the drive yourself because identical removable devices can share the same reported information. DiskWiz does not compare serial numbers when restoring. Unmatched plans stay saved. **Later** keeps saved drafts and pauses autosave for the session. A second window cannot overwrite another window’s recovery file.
+**Restore** reopens plans for review. Physical plans require a matching inventory. On Windows, recovery compares hashed device and partition identifiers. Drafts created before 0.4.0 may no longer match when the current snapshot reports additional identity or protection details. Windows drafts can contain device and partition fingerprints. Drafts created before 0.4.0 can stay unmatched if Windows now reports identity or protection details that were missing before. Check the drive yourself because identical removable devices can share the same reported information. DiskWiz does not compare serial numbers when restoring. Unmatched plans stay saved. **Later** keeps saved drafts and pauses autosave for the session. A second window cannot overwrite another window’s recovery file.
 
 The [DiskWiz guide](https://batchrouter.github.io/DocWiz/diskwiz/) covers CLI syntax and platform behavior.
 

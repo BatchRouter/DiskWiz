@@ -160,6 +160,7 @@ fn existing_files_are_never_overwritten_and_physical_plans_cannot_write_images()
     assert_eq!(fs::read(&report).unwrap(), b"sentinel");
 
     let physical = Plan::new(Disk {
+        device_token: None,
         id: "synthetic".into(),
         name: "Synthetic".into(),
         model: None,

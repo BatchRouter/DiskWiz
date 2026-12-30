@@ -86,6 +86,7 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Inventory, DiskWizError> {
             .filter(|name| !name.is_empty())
             .map(str::to_owned);
         let mut disk = Disk {
+            device_token: None,
             id: device.name.clone(),
             name: model.clone().unwrap_or_else(|| device.name.clone()),
             model,
@@ -151,6 +152,8 @@ pub(super) fn parse(bytes: &[u8]) -> Result<Inventory, DiskWizError> {
             }
             let reason = partition.protection_reason();
             disk.partitions.push(Partition {
+                partition_token: None,
+                write_blocked: false,
                 name: partition
                     .partlabel
                     .filter(|label| !label.is_empty())

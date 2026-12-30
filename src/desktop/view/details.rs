@@ -50,9 +50,9 @@ pub(super) fn show_table(
     ui: &mut Ui,
     drive: &Drive,
     regions: &[Region<'_>],
-    selected: &mut Option<Selection>,
-    enabled: bool,
+    actions: &mut RegionActions,
 ) {
+    let enabled = actions.enabled;
     let palette = wiz_ui::palette(ui.ctx());
     surface(ui, |ui| {
         text_row(ui, 22.0, |ui| {
@@ -70,7 +70,8 @@ pub(super) fn show_table(
                 );
             });
         });
-        let obstacle = blocker(regions, selected.as_ref()).filter(|_| !drive.is_inspected());
+        let obstacle =
+            blocker(regions, actions.selected.as_ref()).filter(|_| !drive.is_inspected());
         // The entire row is a target, including regions narrower than a pixel on the map.
         ui.spacing_mut().item_spacing.y = 2.0;
         let width = ui.available_width();
@@ -135,10 +136,8 @@ pub(super) fn show_table(
                     Sense::hover()
                 },
             );
-            if response.clicked() {
-                *selected = Some(region.selection.clone());
-            }
-            let active = Some(&region.selection) == selected.as_ref();
+            actions.respond(&response, drive, regions, region);
+            let active = Some(&region.selection) == actions.selected.as_ref();
             let fs = region
                 .partition
                 .and_then(|part| part.filesystem.as_deref())
@@ -266,9 +265,9 @@ fn extension(
     if part.protected || !part.mount_points.is_empty() {
         reasons.push(part.protection_reason.clone().unwrap_or_else(|| {
             if part.protected {
-                "The system protects this partition from changes.".into()
+                "Protected partitions cannot be resized.".into()
             } else {
-                "Mounted partitions cannot be resized or deleted.".into()
+                "Mounted partitions cannot be resized.".into()
             }
         }));
     }
@@ -350,7 +349,11 @@ pub(super) fn show_inspector(
         detail(ui, "Start sector", &(region.start / sector).to_string());
         detail(ui, "Sectors", &(region.size / sector).to_string());
         if let Some(partition) = region.partition {
-            detail(ui, "Partition ID", &partition.id);
+            if !partition.id.starts_with("planned-") {
+                detail(ui, "Partition ID", &partition.id);
+            } else {
+                detail(ui, "Status", "Pending creation");
+            }
             if let Some(fs) = &partition.filesystem {
                 detail(ui, "Filesystem", fs);
             }
@@ -386,7 +389,7 @@ pub(super) fn show_inspector(
                     Selection::Free(_) if drive.editable() => {
                         "Use New partition to allocate this space. Only a partition directly to its left can extend into it."
                     }
-                    Selection::Free(_) => "Planning is disabled for this layout.",
+                    Selection::Free(_) => "This layout cannot be edited.",
                     _ if drive.plan.usable_extent().is_none() => {
                         "The available partition information cannot confirm whether this space is free."
                     }

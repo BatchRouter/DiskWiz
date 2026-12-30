@@ -25,15 +25,23 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     height: 64,
                 })
                 .with_app_id("com.batchrouter.DiskWiz")
-                .with_title("DiskWiz")
+                .with_title(if sample_mode() {
+                    "DiskWiz · Sample"
+                } else {
+                    "DiskWiz"
+                })
                 .with_inner_size([1240.0, 780.0])
                 .with_min_inner_size([590.0, 470.0]),
             ..Default::default()
         },
-        Box::new(|creation| {
+        Box::new(move |creation| {
             wiz_ui::configure_product(&creation.egui_ctx, PRODUCT);
             let mut app = Desktop::default();
-            app.workspace.enable_recovery();
+            if !sample_mode() {
+                #[cfg(windows)]
+                std::thread::spawn(bootwiz::available);
+                app.workspace.enable_recovery();
+            }
             app.refresh(&creation.egui_ctx);
             Ok(Box::new(app))
         }),
@@ -50,17 +58,69 @@ struct Desktop {
     settings: Settings,
 }
 
+// Keep the interactive preview completely separate from native inventory and drafts.
+fn sample_mode() -> bool {
+    std::env::var_os("DISKWIZ_SAMPLE").is_some_and(|value| value == "1")
+}
+
 impl Desktop {
+    fn open_sample(&mut self) {
+        use crate::{Inventory, Operation, Plan, workspace::MIB};
+        let mut layout = Plan::new_image(512 * MIB).expect("sample GPT layout");
+        layout
+            .stage(Operation::Create {
+                start_bytes: MIB,
+                size_bytes: 192 * MIB,
+                name: "Photos".into(),
+            })
+            .expect("sample partition");
+        let mut disk = layout.disk().clone();
+        disk.id = "sample".into();
+        disk.name = "Sample drive".into();
+        disk.partitions[0].id = "photos".into();
+        self.workspace.replace_inventory(Inventory {
+            disks: vec![disk],
+            warnings: Vec::new(),
+        });
+        self.workspace
+            .stage(Operation::Create {
+                start_bytes: 193 * MIB,
+                size_bytes: 128 * MIB,
+                name: "Projects".into(),
+            })
+            .expect("sample plan");
+        self.workspace.notify(
+            "Sample layout · Physical drives and saved drafts stay closed.",
+            false,
+        );
+    }
+
+    fn review_changes(&mut self) {
+        if self.workspace.job.is_some() || self.dialog.is_some() {
+            return;
+        }
+        match Dialog::review_changes(&self.workspace) {
+            Ok(dialog) => self.open_dialog(dialog),
+            Err(error) => self.workspace.notify(error, true),
+        }
+    }
+
     fn refresh(&mut self, ctx: &Context) {
+        if sample_mode() {
+            if self.workspace.current().is_none() {
+                self.open_sample();
+            }
+            return;
+        }
         let ctx = ctx.clone();
         self.workspace.refresh(move || ctx.request_repaint());
     }
 
     fn export(&mut self) {
         let Some(path) = rfd::FileDialog::new()
-            .set_title("Export DiskWiz plan")
-            .add_filter("DiskWiz plan", &["json"])
-            .set_file_name("diskwiz-plan.json")
+            .set_title("Export layout and changes")
+            .add_filter("DiskWiz layout", &["json"])
+            .set_file_name("diskwiz-layout.json")
             .save_file()
         else {
             return;

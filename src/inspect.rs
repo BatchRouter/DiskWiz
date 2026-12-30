@@ -101,6 +101,7 @@ pub(crate) fn inspect_layout(path: &Path) -> Result<(Disk, Option<Extent>)> {
         return Err(DiskWizError::new("The image changed during inspection"));
     }
     let disk = Disk {
+        device_token: None,
         id: format!("image:{}", resolved.display()),
         name: name.to_string_lossy().into_owned(),
         model: Some(model.into()),
@@ -248,6 +249,8 @@ fn mbr(entries: &[u8], blocks: u64, sector: u64) -> Result<Vec<Partition>> {
 
 fn partition(id: String, name: String, start_bytes: u64, size_bytes: u64) -> Partition {
     Partition {
+        partition_token: None,
+        write_blocked: false,
         id,
         name,
         start_bytes,

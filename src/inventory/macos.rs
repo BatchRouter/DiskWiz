@@ -87,6 +87,7 @@ pub(super) fn parse(
 
         let info = read_info(&lookup, &disk_id, &mut inventory.warnings);
         let mut disk = Disk {
+            device_token: None,
             name: info
                 .media_name
                 .as_deref()
@@ -142,6 +143,8 @@ pub(super) fn parse(
                 .filter(|point| !point.is_empty())
                 .collect();
             disk.partitions.push(Partition {
+                partition_token: None,
+                write_blocked: false,
                 name: partition
                     .volume_name
                     .or_else(|| kind.map(str::to_owned))

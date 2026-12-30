@@ -84,11 +84,11 @@ pub(super) fn show_map(
     ui: &mut Ui,
     drive: &Drive,
     layout: &[Region<'_>],
-    selected: &mut Option<Selection>,
-    enabled: bool,
+    actions: &mut RegionActions,
     labels: bool,
     state: &mut ViewState,
 ) {
+    let enabled = actions.enabled;
     let disk = drive.plan.disk();
     let pending = !drive.plan.operations().is_empty();
     let wide = ui.available_width() >= 710.0;
@@ -97,7 +97,7 @@ pub(super) fn show_map(
             heading(
                 ui,
                 if pending {
-                    "Planned layout"
+                    "Layout preview"
                 } else {
                     "Partition map"
                 },
@@ -147,7 +147,7 @@ pub(super) fn show_map(
                         enabled && pending,
                         Button::tab(pending && state.compare, Icon::Map, "Compare"),
                     )
-                    .on_hover_text("Show the original and planned layouts on the same scale")
+                    .on_hover_text("Compare the original layout with pending changes")
                     .on_disabled_hover_text("Queue a change to compare it with the original layout")
                     .clicked()
             {
@@ -186,12 +186,12 @@ pub(super) fn show_map(
                                 axis: &axis,
                                 total: disk.size_bytes,
                                 interactive: active,
-                                planning: true,
+                                drive,
                                 enabled,
                                 labels,
                                 height: if short { 36.0 } else { 52.0 },
                             }
-                            .draw(ui, row, selected);
+                            .draw(ui, row, actions);
                         });
                     });
                 }
@@ -200,7 +200,7 @@ pub(super) fn show_map(
                     axis: &axis,
                     total: disk.size_bytes,
                     interactive: true,
-                    planning: !drive.is_inspected(),
+                    drive,
                     enabled,
                     labels,
                     height: if compact(ui) {
@@ -211,7 +211,7 @@ pub(super) fn show_map(
                         86.0
                     },
                 }
-                .draw(ui, layout, selected);
+                .draw(ui, layout, actions);
             }
         });
 }
@@ -220,22 +220,22 @@ struct Track<'a> {
     axis: &'a Axis,
     total: u64,
     interactive: bool,
-    planning: bool,
+    drive: &'a Drive,
     enabled: bool,
     labels: bool,
     height: f32,
 }
 
 impl Track<'_> {
-    fn draw(&self, ui: &mut Ui, regions: &[Region<'_>], selected: &mut Option<Selection>) {
+    fn draw(&self, ui: &mut Ui, regions: &[Region<'_>], actions: &mut RegionActions) {
         let palette = wiz_ui::palette(ui.ctx());
         let total = self.total;
         let enabled = self.interactive && self.enabled;
         let (track, _) = ui.allocate_exact_size(vec2(self.axis.width, self.height), Sense::hover());
         ui.painter().rect_filled(track, 6, palette.surface);
         let x = |byte: u64| track.left() + self.axis.x(byte);
-        let obstacle = details::blocker(regions, selected.as_ref())
-            .filter(|_| self.interactive && self.planning);
+        let obstacle = details::blocker(regions, actions.selected.as_ref())
+            .filter(|_| self.interactive && !self.drive.is_inspected());
         let mut tiny = Vec::new();
         for region in regions {
             let rect = Rect::from_min_max(
@@ -248,7 +248,7 @@ impl Track<'_> {
             if rect.width() <= 0.0 {
                 continue;
             }
-            let active = self.interactive && selected.as_ref() == Some(&region.selection);
+            let active = self.interactive && actions.selected.as_ref() == Some(&region.selection);
             let response = ui.interact(
                 rect,
                 ui.id().with(("segment", region.start)),
@@ -270,8 +270,8 @@ impl Track<'_> {
                     },
                 )
             });
-            if response.clicked() {
-                *selected = Some(region.selection.clone());
+            if self.interactive {
+                actions.respond(&response, self.drive, regions, region);
             }
             let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
             let tint = region_color(region, &palette);
@@ -396,7 +396,7 @@ impl Track<'_> {
                 Stroke::NONE,
             ));
         }
-        self.mark_small_partitions(ui, track, &tiny, selected);
+        self.mark_small_partitions(ui, track, &tiny, regions, actions);
     }
 
     // Keep every segment at byte scale. Pins occupy just the top of the
@@ -406,7 +406,8 @@ impl Track<'_> {
         ui: &mut Ui,
         track: Rect,
         mut tiny: &[(f32, &Region<'_>)],
-        selected: &mut Option<Selection>,
+        regions: &[Region<'_>],
+        actions: &mut RegionActions,
     ) {
         if tiny.is_empty() || track.width() < 20.0 {
             return;
@@ -423,7 +424,7 @@ impl Track<'_> {
             let (group, rest) = tiny.split_at(end);
             tiny = rest;
             let active = group.iter().position(|(_, region)| {
-                self.interactive && selected.as_ref() == Some(&region.selection)
+                self.interactive && actions.selected.as_ref() == Some(&region.selection)
             });
             let center = pos2(x, track.top() + 9.0);
             let target = Rect::from_center_size(center, vec2(20.0, 18.0));
@@ -452,9 +453,14 @@ impl Track<'_> {
                     &description,
                 )
             });
-            if response.clicked() {
-                let i = active.map_or(0, |i| (i + 1) % group.len());
-                *selected = Some(group[i].1.selection.clone());
+            if self.interactive {
+                // A context click targets the selected member without cycling it.
+                let i = if response.clicked() {
+                    active.map_or(0, |i| (i + 1) % group.len())
+                } else {
+                    active.unwrap_or_default()
+                };
+                actions.respond(&response, self.drive, regions, group[i].1);
             }
             let stroke = if active.is_some() || response.has_focus() || response.hovered() {
                 palette.accent

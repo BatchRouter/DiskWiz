@@ -31,6 +31,12 @@ impl fmt::Display for PartitionTable {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Partition {
     pub id: String,
+    /// Opaque Windows identity and protection state used when comparing plan snapshots.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partition_token: Option<String>,
+    /// OS restrictions which cannot be overridden by acknowledging protection.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub write_blocked: bool,
     pub name: String,
     pub start_bytes: u64,
     pub size_bytes: u64,
@@ -44,6 +50,9 @@ pub struct Partition {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Disk {
     pub id: String,
+    /// Disk numbers can be reused. Compare the device fingerprint when recovering a draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_token: Option<String>,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
