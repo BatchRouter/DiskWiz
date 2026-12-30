@@ -14,6 +14,7 @@ use self::dialogs::{Dialog, Settings};
 const PRODUCT: Product = Product::DiskWiz;
 
 pub fn run() -> Result<(), Box<dyn std::error::Error>> {
+    let sample = sample_mode();
     let pixels: &[u8; 64 * 64 * 4] = include_bytes!("../assets/diskwiz.rgba");
     wiz_ui::start::run(
         "DiskWiz",
@@ -25,7 +26,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
                     height: 64,
                 })
                 .with_app_id("com.batchrouter.DiskWiz")
-                .with_title(if sample_mode() {
+                .with_title(if sample {
                     "DiskWiz · Sample"
                 } else {
                     "DiskWiz"
@@ -37,12 +38,14 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
         Box::new(move |creation| {
             wiz_ui::configure_product(&creation.egui_ctx, PRODUCT);
             let mut app = Desktop::default();
-            if !sample_mode() {
+            if sample {
+                app.open_sample();
+            } else {
                 #[cfg(windows)]
                 std::thread::spawn(bootwiz::available);
                 app.workspace.enable_recovery();
+                app.refresh(&creation.egui_ctx);
             }
-            app.refresh(&creation.egui_ctx);
             Ok(Box::new(app))
         }),
     )?;
@@ -52,6 +55,7 @@ pub fn run() -> Result<(), Box<dyn std::error::Error>> {
 #[derive(Default)]
 struct Desktop {
     workspace: Workspace,
+    sample: bool,
     view: view::ViewState,
     dialog: Option<Dialog>,
     dialog_error: Option<String>,
@@ -66,6 +70,7 @@ fn sample_mode() -> bool {
 impl Desktop {
     fn open_sample(&mut self) {
         use crate::{Inventory, Operation, Plan, workspace::MIB};
+        self.sample = true;
         let mut layout = Plan::new_image(512 * MIB).expect("sample GPT layout");
         layout
             .stage(Operation::Create {
@@ -77,6 +82,7 @@ impl Desktop {
         let mut disk = layout.disk().clone();
         disk.id = "sample".into();
         disk.name = "Sample drive".into();
+        disk.bus = Some("Sample layout".into());
         disk.partitions[0].id = "photos".into();
         self.workspace.replace_inventory(Inventory {
             disks: vec![disk],
@@ -106,7 +112,7 @@ impl Desktop {
     }
 
     fn refresh(&mut self, ctx: &Context) {
-        if sample_mode() {
+        if self.sample {
             if self.workspace.current().is_none() {
                 self.open_sample();
             }

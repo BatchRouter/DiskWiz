@@ -57,7 +57,7 @@ fn device_title(drive: &Drive) -> String {
     drive.label()
 }
 
-fn mode_badge(ui: &mut Ui, drive: &Drive, enabled: bool) -> bool {
+fn mode_badge(ui: &mut Ui, drive: &Drive, enabled: bool, sample: bool) -> bool {
     let palette = wiz_ui::palette(ui.ctx());
     let (icon, kind, hint) = if drive.plan.is_image() {
         (
@@ -72,18 +72,20 @@ fn mode_badge(ui: &mut Ui, drive: &Drive, enabled: bool) -> bool {
             "Snapshot of an existing file. Open it again to refresh the partition table.",
         )
     } else {
+        let label = if sample {
+            "Sample layout"
+        } else {
+            "Physical drive"
+        };
         let response = ui
-            .add_enabled(
-                enabled,
-                Button::quiet(Icon::Drive, "Physical drive").menu_indicator(),
-            )
+            .add_enabled(enabled, Button::quiet(Icon::Drive, label).menu_indicator())
             .on_hover_text("Read-only inventory and drive tools");
         if enabled {
             let mut menu = egui::Popup::menu(&response);
             if response.secondary_clicked() {
                 menu = menu.open_memory(egui::SetOpenCommand::Bool(true));
             }
-            menu.show(|ui| drive_menu(ui, drive));
+            menu.show(|ui| drive_menu(ui, drive, sample));
         }
         return false;
     };
@@ -240,7 +242,12 @@ impl Desktop {
             .id_salt("diskwiz-inventory")
             .auto_shrink([false, false])
             .show(ui, |ui| {
-                for (image, heading) in [(false, "Physical drives"), (true, "Disk images")] {
+                let drives = if self.sample {
+                    "Sample drives"
+                } else {
+                    "Physical drives"
+                };
+                for (image, heading) in [(false, drives), (true, "Disk images")] {
                     let mut entries = self
                         .workspace
                         .drives
@@ -283,7 +290,7 @@ impl Desktop {
                             .add_enabled(enabled, row)
                             .on_hover_text(format!("{label}\n{text}"));
                         if enabled && !image {
-                            response.context_menu(|ui| drive_menu(ui, drive));
+                            response.context_menu(|ui| drive_menu(ui, drive, self.sample));
                         }
                         if enabled
                             && !active
@@ -376,7 +383,7 @@ impl Desktop {
             if let Some(drive) = self.workspace.current()
                 && ui
                     .with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        mode_badge(ui, drive, enabled)
+                        mode_badge(ui, drive, enabled, self.sample)
                     })
                     .inner
             {
@@ -650,7 +657,7 @@ impl Desktop {
         if ui.ctx().content_rect().width() >= 880.0 {
             ui.horizontal(|ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    close = mode_badge(ui, drive, enabled);
+                    close = mode_badge(ui, drive, enabled, self.sample);
                     ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                         let title = device_title(drive);
                         let size = if ui.available_width() < 370.0 {

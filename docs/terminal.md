@@ -8,6 +8,8 @@ The desktop now offers a drive menu, partition menus and a **Review…** dialog 
 
 To explore a synthetic layout without loading physical inventory or reopening saved drafts, run `DISKWIZ_SAMPLE=1 dwz desktop` on macOS or Linux. In PowerShell, set `$env:DISKWIZ_SAMPLE='1'`, run `dwz desktop` and remove the variable with `Remove-Item Env:DISKWIZ_SAMPLE` after closing the preview.
 
+The **Sample layout** menu still lets you copy the sample ID. **Open BootWiz** is disabled in this mode. Refresh stays in the sample. The environment variable applies to the desktop only.
+
 ## Desktop workflows in the terminal
 
 | What you can do | Terminal keys |
