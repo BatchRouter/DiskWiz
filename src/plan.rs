@@ -38,6 +38,11 @@ pub enum Operation {
     Delete {
         partition_id: String,
     },
+    /// A separately reviewed request for a protected or mounted partition.
+    /// Staging or restoring it never grants permission to run the plan.
+    DeleteProtected {
+        partition_id: String,
+    },
     Resize {
         partition_id: String,
         size_bytes: u64,
@@ -89,6 +94,7 @@ impl Plan {
             model: None,
             media_type: None,
             bus: None,
+            device_token: None,
             size_bytes,
             logical_sector_size: 512,
             table: PartitionTable::Gpt,
@@ -178,6 +184,12 @@ impl Plan {
     }
 
     pub fn stage(&mut self, operation: Operation) -> Result<(), DiskWizError> {
+        if matches!(operation, Operation::DeleteProtected { .. }) && self.target != Target::Physical
+        {
+            return Err(DiskWizError::new(
+                "Protected deletion is only available for physical drives",
+            ));
+        }
         apply(&mut self.projected, &operation, self.operations.len())?;
         self.operations.push(operation);
         self.clear_redo();
@@ -357,6 +369,8 @@ fn apply(disk: &mut Disk, operation: &Operation, index: usize) -> Result<(), Dis
             }
             disk.partitions.push(Partition {
                 id,
+                partition_token: None,
+                write_blocked: false,
                 name: name.clone(),
                 start_bytes: *start_bytes,
                 size_bytes: *size_bytes,
@@ -372,6 +386,16 @@ fn apply(disk: &mut Disk, operation: &Operation, index: usize) -> Result<(), Dis
             let index = editable_partition(disk, partition_id)?;
             disk.partitions.remove(index);
         }
+        Operation::DeleteProtected { partition_id } => {
+            let index = partition_index(disk, partition_id)?;
+            let partition = &disk.partitions[index];
+            if !partition.protected && partition.mount_points.is_empty() {
+                return Err(DiskWizError::new(
+                    "This partition is neither protected nor mounted. Review the deletion again",
+                ));
+            }
+            disk.partitions.remove(index);
+        }
         Operation::Resize {
             partition_id,
             size_bytes,
@@ -385,12 +409,22 @@ fn apply(disk: &mut Disk, operation: &Operation, index: usize) -> Result<(), Dis
     Ok(())
 }
 
-fn editable_partition(disk: &Disk, id: &str) -> Result<usize, DiskWizError> {
+fn partition_index(disk: &Disk, id: &str) -> Result<usize, DiskWizError> {
     let index = disk
         .partitions
         .iter()
         .position(|partition| partition.id == id)
-        .ok_or_else(|| DiskWizError::new(format!("Partition {id} is not in this plan")))?;
+        .ok_or_else(|| DiskWizError::new(format!("Partition {id} is missing")))?;
+    if disk.partitions[index].write_blocked {
+        return Err(DiskWizError::new(
+            "Windows is using or write-protecting this partition.",
+        ));
+    }
+    Ok(index)
+}
+
+fn editable_partition(disk: &Disk, id: &str) -> Result<usize, DiskWizError> {
+    let index = partition_index(disk, id)?;
     let partition = &disk.partitions[index];
     if partition.protected || !partition.mount_points.is_empty() {
         return Err(DiskWizError::new(format!(

@@ -61,13 +61,24 @@ fn click_at_height(
     height: f32,
     rect: egui::accesskit::Rect,
 ) {
+    pointer_click(app, ctx, width, height, rect, egui::PointerButton::Primary);
+}
+
+fn pointer_click(
+    app: &mut Desktop,
+    ctx: &Context,
+    width: f32,
+    height: f32,
+    rect: egui::accesskit::Rect,
+    button: egui::PointerButton,
+) {
     let pos = egui::pos2(
         ((rect.x0 + rect.x1) * 0.5) as f32,
         ((rect.y0 + rect.y1) * 0.5) as f32,
     );
     let press = |pressed| egui::Event::PointerButton {
         pos,
-        button: egui::PointerButton::Primary,
+        button,
         pressed,
         modifiers: egui::Modifiers::NONE,
     };
@@ -79,6 +90,35 @@ fn click_at_height(
         vec![egui::Event::PointerMoved(pos), press(true)],
     );
     frame_at_height(app, ctx, width, height, vec![press(false)]);
+}
+
+fn context_menu(
+    app: &mut Desktop,
+    ctx: &Context,
+    width: f32,
+    height: f32,
+    rect: egui::accesskit::Rect,
+) -> egui::accesskit::TreeUpdate {
+    pointer_click(
+        app,
+        ctx,
+        width,
+        height,
+        rect,
+        egui::PointerButton::Secondary,
+    );
+    // Let the popup measure its contents and settle at the screen edge.
+    frame_at_height(app, ctx, width, height, vec![]);
+    frame_at_height(app, ctx, width, height, vec![])
+}
+
+fn disabled(tree: &egui::accesskit::TreeUpdate, name: &str) -> bool {
+    tree.nodes
+        .iter()
+        .find(|(_, node)| node.label() == Some(name))
+        .unwrap_or_else(|| panic!("missing button {name}"))
+        .1
+        .is_disabled()
 }
 
 #[test]
@@ -98,7 +138,7 @@ fn image_editor_controls_fit_supported_widths() {
             "Open image",
             "Settings",
             "New partition",
-            "Export plan",
+            "Export changes",
             "Write image…",
         ] {
             let rect = bounds(&tree, label);
@@ -112,7 +152,7 @@ fn image_editor_controls_fit_supported_widths() {
         assert!(refresh.x1 < settings.x0, "header groups overlap at {width}");
         let last_action = bounds(&tree, "Delete");
         assert!(
-            last_action.y1 <= bounds(&tree, "Export plan").y0 - 40.0,
+            last_action.y1 <= bounds(&tree, "Export changes").y0 - 40.0,
             "actions covered at {width}: {last_action:?}"
         );
     }
@@ -129,6 +169,8 @@ fn whole_device_volume_stays_visible_without_image_write_controls() {
     disk.read_only = true;
     disk.partitions.push(crate::Partition {
         id: "p1".into(),
+        partition_token: None,
+        write_blocked: false,
         name: "Whole volume".into(),
         start_bytes: 0,
         size_bytes: disk.size_bytes,
@@ -148,12 +190,7 @@ fn whole_device_volume_stays_visible_without_image_write_controls() {
         let summary = bounds(&tree, "Whole-device volume");
         assert!(summary.x1 <= f64::from(width));
         assert!(!app.workspace.current().unwrap().editable());
-        assert!(
-            !tree
-                .nodes
-                .iter()
-                .any(|(_, node)| node.label() == Some("Write image…"))
-        );
+        assert!(disabled(&tree, "Review…"));
     }
 }
 
@@ -166,6 +203,8 @@ fn protected_selection_fits_beside_the_compact_actions() {
     disk.id = "fixture".into();
     disk.partitions.push(crate::Partition {
         id: "p1".into(),
+        partition_token: None,
+        write_blocked: false,
         name: "Recovery partition with a long name".into(),
         start_bytes: MIB,
         size_bytes: 32 * MIB,
@@ -215,8 +254,19 @@ fn wide_editor_keeps_queue_visible_and_selects_from_the_end_of_a_row() {
         }
         frame_at_height(&mut app, &ctx, 1240.0, 780.0, vec![]);
         let tree = frame_at_height(&mut app, &ctx, 1240.0, 780.0, vec![]);
-        let footer = bounds(&tree, "Export plan");
+        let footer = bounds(&tree, "Export changes");
         let queued = bounds(&tree, "Create Resources · 96.0 MiB at 193.0 MiB");
+        let table = bounds(&tree, "Partitions");
+        let queue = bounds(&tree, "Pending changes");
+        assert!(queue.y0 > table.y1);
+        assert!((queue.x0 - table.x0).abs() <= 1.0, "left edges differ");
+        let table_end = bounds(&tree, "After changes");
+        let queue_end = bounds(&tree, "Writes a new file");
+        assert!(
+            (queue_end.x1 - table_end.x1).abs() <= 1.0,
+            "right edges differ"
+        );
+        assert!(queue_end.x1 < bounds(&tree, "Start sector").x0);
         assert!(
             // Footer inset, the editor's scroll margin and bottom card padding.
             queued.y1 <= footer.y0 - 36.0,
@@ -233,7 +283,7 @@ fn wide_editor_keeps_queue_visible_and_selects_from_the_end_of_a_row() {
 }
 
 #[test]
-fn switching_from_an_image_clears_its_notice_and_exposes_the_read_only_mode() {
+fn switching_from_an_image_clears_its_notice_and_requires_pending_drive_changes() {
     let ctx = Context::default();
     ctx.enable_accesskit();
     wiz_ui::configure_product_local(&ctx, PRODUCT);
@@ -258,13 +308,9 @@ fn switching_from_an_image_clears_its_notice_and_exposes_the_read_only_mode() {
     );
     assert!(app.workspace.notice.is_none());
     let tree = frame(&mut app, &ctx, 1240.0, vec![]);
-    bounds(&tree, "Physical drive · Read-only");
-    assert!(
-        !tree
-            .nodes
-            .iter()
-            .any(|(_, node)| node.label() == Some("Write image…"))
-    );
+    bounds(&tree, "Physical drive");
+    bounds(&tree, "No pending changes");
+    assert!(disabled(&tree, "Review…"));
 }
 
 #[test]
@@ -341,7 +387,7 @@ fn queue_a_partition_from_the_desktop_and_write_a_real_image() {
     let tree = frame(&mut app, &ctx, width, vec![]);
     let delete = bounds(&tree, "Delete");
     assert!(delete.y0 > bounds(&tree, "Close draft").y1);
-    assert!(delete.y1 < bounds(&tree, "Export plan").y0);
+    assert!(delete.y1 < bounds(&tree, "Export changes").y0);
     click(&mut app, &ctx, width, delete);
     assert!(matches!(app.dialog, Some(Dialog::Delete { .. })));
     let tree = frame(&mut app, &ctx, width, vec![]);
@@ -462,32 +508,34 @@ fn header_buttons_stay_apart() {
 }
 
 #[test]
-fn a_physical_drive_offers_bootwiz() {
+fn bootwiz_is_in_drive_tools_and_review_requires_changes() {
     let mut disk = Plan::new_image(64 * MIB).unwrap().disk().clone();
     disk.id = "physical-fixture".into();
-    let ctx = Context::default();
-    ctx.enable_accesskit();
-    wiz_ui::configure_product_local(&ctx, PRODUCT);
+    disk.name = "External".into();
     let mut app = Desktop::default();
     app.workspace.replace_inventory(Inventory {
         disks: vec![disk],
         warnings: vec![],
     });
     for width in [590.0, 849.0, 880.0, 1240.0] {
+        let ctx = Context::default();
+        ctx.enable_accesskit();
+        wiz_ui::configure_product_local(&ctx, PRODUCT);
         frame(&mut app, &ctx, width, vec![]);
         let tree = frame(&mut app, &ctx, width, vec![]);
-        let mut last = bounds(&tree, "Open BootWiz");
-        assert!(
-            !tree
-                .nodes
-                .iter()
-                .any(|(_, node)| matches!(node.label(), Some("Close draft" | "Close image")))
-        );
+        let mut last = bounds(&tree, "Review…");
+        assert!(disabled(&tree, "Review…"));
+        click(&mut app, &ctx, width, last);
+        assert!(app.dialog.is_none() && app.workspace.job.is_none());
+        assert!(!tree.nodes.iter().any(|(_, node)| matches!(
+            node.label(),
+            Some("Close draft" | "Close image" | "Open BootWiz")
+        )));
         assert!(
             last.x0 >= 0.0 && last.x1 <= f64::from(width),
             "{width}: {last:?}"
         );
-        for label in ["Export plan", "Undo"] {
+        for label in ["Export changes", "Undo"] {
             let rect = bounds(&tree, label);
             let apart = rect.x1 <= last.x0
                 || rect.x0 >= last.x1
@@ -496,6 +544,25 @@ fn a_physical_drive_offers_bootwiz() {
             assert!(apart, "{width}: {label} {rect:?} and {last:?}");
             last = rect;
         }
+        let tree = frame(&mut app, &ctx, width, vec![]);
+        let menu = if width < 880.0 {
+            // The compact chooser exposes drive tools via the dropdown.
+            click(&mut app, &ctx, width, bounds(&tree, "Physical drive"));
+            frame(&mut app, &ctx, width, vec![]);
+            frame(&mut app, &ctx, width, vec![])
+        } else {
+            // Right-click the actual drive row in the wide inventory.
+            context_menu(
+                &mut app,
+                &ctx,
+                width,
+                470.0,
+                bounds(&tree, "External\n64.0 MiB · physical-fixture"),
+            )
+        };
+        bounds(&menu, "Copy drive ID");
+        assert_eq!(disabled(&menu, "Open BootWiz"), !bootwiz::available());
+        egui::Popup::close_all(&ctx);
     }
 }
 
@@ -542,7 +609,7 @@ fn compare_zoom_and_redo_preserve_layout_and_selection() {
             tiny.x1 - tiny.x0 >= 95.0,
             "expanded segment at {width}: {tiny:?}"
         );
-        assert!(bounds(&zoom, "Delete").y1 < bounds(&zoom, "Export plan").y0);
+        assert!(bounds(&zoom, "Delete").y1 < bounds(&zoom, "Export changes").y0);
         let before = app.workspace.current().unwrap().plan.disk().clone();
         let tree = press(&mut app, "Undo");
         assert!(
@@ -589,7 +656,7 @@ fn compact_editor_exposes_partition_rows_and_clickable_tiny_markers() {
     draw(&mut app);
     let tree = draw(&mut app);
     let row = bounds(&tree, "Tiny · — · 512 B at 1.0 MiB · New");
-    let footer = bounds(&tree, "Export plan");
+    let footer = bounds(&tree, "Export changes");
     assert!(row.y1 < footer.y0 - 6.0, "row {row:?} behind {footer:?}");
     let pin = bounds(&tree, "Tiny · 512 B");
     assert!(pin.x1 - pin.x0 >= 18.0);
@@ -603,11 +670,11 @@ fn compact_editor_exposes_partition_rows_and_clickable_tiny_markers() {
         "Tiny"
     );
     let tree = draw(&mut app);
-    click(&mut app, &ctx, 590.0, bounds(&tree, "2 queued changes"));
+    click(&mut app, &ctx, 590.0, bounds(&tree, "2 pending changes"));
     for _ in 0..30 {
         draw(&mut app);
     }
-    let history = bounds(&draw(&mut app), "Plan history");
+    let history = bounds(&draw(&mut app), "Pending changes");
     assert!(history.y0 > 52.0 && history.y1 < footer.y0, "{history:?}");
 }
 
@@ -624,6 +691,8 @@ fn protected_partition_and_obstruction_are_explained_separately() {
     for (name, start, protected) in [("Data", 1, false), ("Recovery", 17, true)] {
         disk.partitions.push(crate::Partition {
             id: name.to_owned(),
+            partition_token: None,
+            write_blocked: false,
             name: name.to_owned(),
             start_bytes: start * MIB,
             size_bytes: 16 * MIB,
@@ -661,10 +730,19 @@ fn protected_partition_and_obstruction_are_explained_separately() {
     );
     let tree = draw(&mut app);
     bounds(&tree, "Contains recovery files.");
+    assert!(disabled(&tree, "Resize boundary"));
+    assert!(!disabled(&tree, "Delete"));
+    click_at_height(&mut app, &ctx, 1240.0, 780.0, bounds(&tree, "Delete"));
     assert!(
-        tree.nodes
-            .iter()
-            .any(|(_, node)| node.label() == Some("Delete") && node.is_disabled())
+        matches!(&app.dialog, Some(Dialog::Delete { partition, acknowledged: false }) if partition.id == "Recovery")
+    );
+    assert!(
+        app.workspace
+            .current()
+            .unwrap()
+            .plan
+            .operations()
+            .is_empty()
     );
 }
 
@@ -698,7 +776,7 @@ fn opening_an_existing_image_only_exposes_inspection_and_export() {
         let mode = bounds(&tree, "Opened image · Read-only");
         let close = bounds(&tree, "Close image");
         assert!(mode.x1 <= close.x0 && close.x1 <= f64::from(width));
-        bounds(&tree, "Export plan");
+        bounds(&tree, "Export layout");
         assert!(!tree.nodes.iter().any(|(_, node)| matches!(
             node.label(),
             Some(
@@ -712,8 +790,25 @@ fn opening_an_existing_image_only_exposes_inspection_and_export() {
             )
         )));
     }
-    let tree = frame(&mut app, &ctx, 1240.0, vec![]);
-    click(&mut app, &ctx, 1240.0, bounds(&tree, "Close image"));
+    // The inspector title also says "Files". Target the tall map segment.
+    frame_at_height(&mut app, &ctx, 1240.0, 780.0, vec![]);
+    let tree = frame_at_height(&mut app, &ctx, 1240.0, 780.0, vec![]);
+    let segment = tree
+        .nodes
+        .iter()
+        .filter(|(_, node)| node.label() == Some("Files"))
+        .filter_map(|(_, node)| node.bounds())
+        .find(|rect| rect.y1 - rect.y0 >= 72.0)
+        .expect("Files segment in the read-only map");
+    let menu = context_menu(&mut app, &ctx, 1240.0, 780.0, segment);
+    bounds(&menu, "Copy details");
+    assert!(!menu.nodes.iter().any(|(_, node)| matches!(
+        node.label(),
+        Some("Delete partition…" | "Resize boundary…" | "New partition…" | "Open BootWiz")
+    )));
+    egui::Popup::close_all(&ctx);
+    let tree = frame_at_height(&mut app, &ctx, 1240.0, 780.0, vec![]);
+    click_at_height(&mut app, &ctx, 1240.0, 780.0, bounds(&tree, "Close image"));
     assert!(app.workspace.current().is_none());
     assert!(app.dialog.is_none());
     assert!(path.exists());
@@ -734,4 +829,216 @@ fn close_draft_requests_confirmation_and_leaves_the_plan_intact() {
         assert!(matches!(app.dialog, Some(Dialog::CloseDraft { ref key, .. }) if key == &before));
         assert_eq!(app.workspace.current().unwrap().key, before);
     }
+}
+
+#[test]
+fn right_click_free_space_opens_creation_for_the_exact_map_range() {
+    for (width, height) in [(590.0, 470.0), (1240.0, 780.0)] {
+        let ctx = Context::default();
+        ctx.enable_accesskit();
+        wiz_ui::configure_product_local(&ctx, PRODUCT);
+        let mut app = Desktop::default();
+        app.workspace.new_image(256 * MIB).unwrap();
+        app.workspace
+            .stage(Operation::Create {
+                start_bytes: MIB,
+                size_bytes: 64 * MIB,
+                name: "Existing".into(),
+            })
+            .unwrap();
+        let draw = |app: &mut Desktop| frame_at_height(app, &ctx, width, height, vec![]);
+        draw(&mut app);
+        let tree = draw(&mut app);
+        let menu = context_menu(&mut app, &ctx, width, height, bounds(&tree, "Unallocated"));
+        let drive = app.workspace.current().unwrap();
+        let free = drive.plan.free_extents()[0];
+        assert_eq!(
+            drive.selected,
+            Some(crate::workspace::Selection::Free(free.start_bytes))
+        );
+        bounds(&menu, "Copy start sector");
+        assert!(
+            !menu
+                .nodes
+                .iter()
+                .any(|(_, node)| node.label() == Some("Delete partition…"))
+        );
+        click_at_height(
+            &mut app,
+            &ctx,
+            width,
+            height,
+            bounds(&menu, "New partition…"),
+        );
+        assert!(
+            matches!(app.dialog, Some(Dialog::Create {start, extent, ..})
+            if start == free.start_bytes && extent == free.size_bytes)
+        );
+        assert_eq!(app.workspace.current().unwrap().plan.operations().len(), 1);
+        assert!(app.workspace.job.is_none());
+    }
+}
+
+#[test]
+fn tiny_marker_context_click_preserves_the_active_member() {
+    let ctx = Context::default();
+    ctx.enable_accesskit();
+    wiz_ui::configure_product_local(&ctx, PRODUCT);
+    let mut app = Desktop::default();
+    app.workspace.new_image(256 * MIB).unwrap();
+    for (name, start, size) in [
+        ("A", MIB, 512),
+        ("B", MIB + 512, 512),
+        ("Large", MIB + 1024, 96 * MIB),
+    ] {
+        app.workspace
+            .stage(Operation::Create {
+                start_bytes: start,
+                size_bytes: size,
+                name: name.into(),
+            })
+            .unwrap();
+    }
+    let draw = |app: &mut Desktop| frame(app, &ctx, 590.0, vec![]);
+    draw(&mut app);
+    let tree = draw(&mut app);
+    let pin = bounds(
+        &tree,
+        "A · 512 B\nB · 512 B\nSelect again to cycle through these partitions.",
+    );
+    click(&mut app, &ctx, 590.0, pin);
+    click(&mut app, &ctx, 590.0, pin);
+    let menu = context_menu(&mut app, &ctx, 590.0, 470.0, pin);
+    let drive = app.workspace.current().unwrap();
+    assert_eq!(
+        drive
+            .selected_region(&crate::workspace::regions(&drive.plan))
+            .unwrap()
+            .label(),
+        "B"
+    );
+    click(&mut app, &ctx, 590.0, bounds(&menu, "Resize boundary…"));
+    assert!(matches!(&app.dialog, Some(Dialog::Resize {name, ..}) if name == "B"));
+    assert_eq!(app.workspace.current().unwrap().plan.operations().len(), 3);
+}
+
+#[test]
+fn right_click_mounted_row_targets_delete_review_and_locks_selection() {
+    let ctx = Context::default();
+    ctx.enable_accesskit();
+    wiz_ui::configure_product_local(&ctx, PRODUCT);
+    let mut app = Desktop::default();
+    let mut disk = Plan::new_image(128 * MIB).unwrap().disk().clone();
+    disk.id = "fixture".into();
+    for (name, start, mounts) in [
+        ("Data", 1, vec![]),
+        ("Mounted", 17, vec!["/example".into()]),
+    ] {
+        disk.partitions.push(crate::Partition {
+            id: name.into(),
+            partition_token: None,
+            write_blocked: false,
+            name: name.into(),
+            start_bytes: start * MIB,
+            size_bytes: 16 * MIB,
+            filesystem: Some("NTFS".into()),
+            mount_points: mounts,
+            protected: false,
+            protection_reason: None,
+        });
+    }
+    app.workspace.replace_inventory(Inventory {
+        disks: vec![disk],
+        warnings: vec![],
+    });
+    let draw = |app: &mut Desktop| frame_at_height(app, &ctx, 1240.0, 780.0, vec![]);
+    draw(&mut app);
+    let tree = draw(&mut app);
+    let row = bounds(
+        &tree,
+        "Mounted · NTFS · 16.0 MiB at 17.0 MiB · Mounted at /example · Mounted · Blocks extension",
+    );
+    let menu = context_menu(&mut app, &ctx, 1240.0, 780.0, row);
+    assert!(disabled(&menu, "Resize boundary…"));
+    assert!(!disabled(&menu, "Delete partition…"));
+    click_at_height(
+        &mut app,
+        &ctx,
+        1240.0,
+        780.0,
+        bounds(&menu, "Delete partition…"),
+    );
+    assert!(
+        matches!(&app.dialog, Some(Dialog::Delete {partition, acknowledged: false}) if partition.id == "Mounted")
+    );
+    let modal = draw(&mut app);
+    assert!(disabled(&modal, "Queue deletion"));
+    let locked = context_menu(&mut app, &ctx, 1240.0, 780.0, bounds(&tree, "Data"));
+    assert!(
+        !locked
+            .nodes
+            .iter()
+            .any(|(_, node)| node.label() == Some("Copy details"))
+    );
+    let drive = app.workspace.current().unwrap();
+    assert_eq!(
+        drive.selected,
+        Some(crate::workspace::Selection::Partition("Mounted".into()))
+    );
+    assert!(drive.plan.operations().is_empty() && app.workspace.job.is_none());
+}
+
+#[test]
+fn physical_review_closes_without_starting_a_write() {
+    for (width, height) in [(590.0, 470.0), (1240.0, 780.0)] {
+        let ctx = Context::default();
+        ctx.enable_accesskit();
+        wiz_ui::configure_product_local(&ctx, PRODUCT);
+        let mut app = Desktop::default();
+        let mut disk = Plan::new_image(128 * MIB).unwrap().disk().clone();
+        disk.id = "physical-fixture".into();
+        app.workspace.replace_inventory(Inventory {
+            disks: vec![disk.clone()],
+            warnings: vec![],
+        });
+        app.workspace
+            .stage(Operation::Create {
+                start_bytes: MIB,
+                size_bytes: 16 * MIB,
+                name: "Data".into(),
+            })
+            .unwrap();
+        let draw = |app: &mut Desktop| frame_at_height(app, &ctx, width, height, vec![]);
+        draw(&mut app);
+        let tree = draw(&mut app);
+        assert!(!disabled(&tree, "Review…"));
+        click_at_height(&mut app, &ctx, width, height, bounds(&tree, "Review…"));
+        assert!(matches!(app.dialog, Some(Dialog::Review(_))));
+        let review = draw(&mut app);
+        bounds(&review, "Review drive changes");
+        bounds(&review, "Done");
+        assert!(!review.nodes.iter().any(|(_, node)| matches!(
+            node.label(),
+            Some("Run changes" | "Restart as administrator")
+        )));
+        assert!(app.workspace.job.is_none());
+        click_at_height(&mut app, &ctx, width, height, bounds(&review, "Done"));
+        assert!(app.dialog.is_none() && app.workspace.job.is_none());
+        let drive = app.workspace.current().unwrap();
+        assert_eq!(drive.plan.original(), &disk);
+        assert_eq!(drive.plan.operations().len(), 1);
+    }
+}
+
+#[test]
+fn sample_uses_an_in_memory_fixture_for_review() {
+    let mut app = Desktop::default();
+    app.open_sample();
+    let drive = app.workspace.current().unwrap();
+    assert_eq!(drive.plan.original().id, "sample");
+    assert_eq!(drive.plan.original().partitions.len(), 1);
+    assert_eq!(drive.plan.disk().partitions.len(), 2);
+    assert!(app.workspace.job.is_none());
+    app.review_changes();
+    assert!(matches!(app.dialog, Some(Dialog::Review(_))));
 }

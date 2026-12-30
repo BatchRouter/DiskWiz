@@ -2,6 +2,12 @@
 
 Run `dwz` in a terminal or use `dwz tui` explicitly. Run `dwz desktop` for the desktop editor. `diskwiz` launches the desktop editor, and both names accept `list`, `inspect`, `plan`, and `create-image` for scripts. With redirected input or output, bare `dwz` prints command help.
 
+## Desktop and terminal planning
+
+The desktop now offers a drive menu, partition menus and a **Review…** dialog for physical drive plans. The terminal keeps its existing keyboard editor and its protection checks. In either editor, you can export a plan. The desktop can include a separate `delete_protected` preview after you acknowledge the warning. Physical drives stay read-only. Use an image draft if you want to produce a new GPT file.
+
+To explore a synthetic layout without loading physical inventory or reopening saved drafts, run `DISKWIZ_SAMPLE=1 dwz desktop` on macOS or Linux. In PowerShell, set `$env:DISKWIZ_SAMPLE='1'`, run `dwz desktop` and remove the variable with `Remove-Item Env:DISKWIZ_SAMPLE` after closing the preview.
+
 ## Desktop workflows in the terminal
 
 | What you can do | Terminal keys |

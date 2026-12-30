@@ -8,8 +8,58 @@ use eframe::egui::{Context, OpenUrl};
 
 const PAGE: &str = "https://github.com/BatchRouter/BootWiz#install";
 
+/// Launching a program from PATH or a user installation must not give
+/// that program an elevated access token. Fail closed if the probe fails.
+#[cfg(all(windows, not(test)))]
+fn user_launch_allowed() -> bool {
+    use std::os::windows::process::CommandExt;
+    let Some(system) = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .filter(|root| root.is_absolute())
+        .map(|root| root.join("System32"))
+    else {
+        return false;
+    };
+    if !system.is_dir() {
+        return false;
+    }
+    let script = concat!(
+        "$ErrorActionPreference='Stop';",
+        "$user=[Security.Principal.WindowsPrincipal]::new([Security.Principal.WindowsIdentity]::GetCurrent());",
+        "[Console]::Write($user.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator))"
+    );
+    Command::new(system.join("WindowsPowerShell/v1.0/powershell.exe"))
+        .current_dir(system)
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-NoLogo",
+            "-Command",
+            script,
+        ])
+        .stdin(Stdio::null())
+        .creation_flags(0x0800_0000)
+        .output()
+        .is_ok_and(|out| out.status.success() && out.stderr.is_empty() && out.stdout == b"False")
+}
+
+pub(super) fn available() -> bool {
+    #[cfg(all(windows, not(test)))]
+    {
+        static USER: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        *USER.get_or_init(user_launch_allowed)
+    }
+    #[cfg(any(not(windows), test))]
+    {
+        true
+    }
+}
+
 /// Opens BootWiz, or the page to get it when it is not installed.
 pub fn open(ctx: &Context) {
+    if !available() {
+        return;
+    }
     let ctx = ctx.clone();
     // Asking ExeWiz can take a moment.
     std::thread::spawn(move || {

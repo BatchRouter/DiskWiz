@@ -100,12 +100,15 @@ fn physical(table: PartitionTable, mounted: bool) -> Disk {
         model: None,
         media_type: None,
         bus: None,
+        device_token: None,
         size_bytes: 64 * MIB,
         logical_sector_size: 4096,
         table,
         read_only: false,
         partitions: vec![Partition {
             id: "synthetic-partition".into(),
+            partition_token: None,
+            write_blocked: false,
             name: "Synthetic partition".into(),
             start_bytes: MIB,
             size_bytes: 8 * MIB,
@@ -119,6 +122,60 @@ fn physical(table: PartitionTable, mounted: bool) -> Disk {
             protection_reason: None,
         }],
     }
+}
+
+#[test]
+fn protected_deletion_is_explicit_reversible_and_only_for_protected_physical_partitions() {
+    let partition_id = "synthetic-partition".to_owned();
+    let reviewed = Operation::DeleteProtected {
+        partition_id: partition_id.clone(),
+    };
+    for (protected, mounted) in [(true, false), (false, true), (true, true)] {
+        let mut disk = physical(PartitionTable::Gpt, mounted);
+        disk.partitions[0].protected = protected;
+        let mut plan = Plan::new(disk.clone()).unwrap();
+        assert!(
+            plan.stage(Operation::Delete {
+                partition_id: partition_id.clone()
+            })
+            .is_err()
+        );
+        assert!(
+            plan.stage(Operation::Resize {
+                partition_id: partition_id.clone(),
+                size_bytes: MIB
+            })
+            .is_err()
+        );
+        plan.stage(reviewed.clone()).unwrap();
+        assert!(plan.disk().partitions.is_empty());
+        assert!(plan.stage(reviewed.clone()).is_err());
+        let json: Value = serde_json::from_str(&plan.export_json().unwrap()).unwrap();
+        assert_eq!(json["operations"][0]["kind"], "delete_protected");
+        assert!(plan.undo());
+        assert_eq!(plan.disk(), &disk);
+        assert!(plan.redo());
+        assert!(plan.disk().partitions.is_empty());
+        assert_eq!(plan.original(), &disk);
+    }
+
+    let mut busy = physical(PartitionTable::Gpt, true);
+    busy.partitions[0].write_blocked = true;
+    busy.partitions[0].protected = true;
+    let mut active_system = Plan::new(busy.clone()).unwrap();
+    assert!(active_system.stage(reviewed.clone()).is_err());
+    assert_eq!(active_system.disk(), &busy);
+    let mut unprotected = Plan::new(physical(PartitionTable::Mbr, false)).unwrap();
+    assert!(unprotected.stage(reviewed).is_err());
+    let mut image = Plan::new_image(8 * MIB).unwrap();
+    image.stage(create(MIB, MIB)).unwrap();
+    assert!(
+        image
+            .stage(Operation::DeleteProtected {
+                partition_id: "planned-1".into()
+            })
+            .is_err()
+    );
 }
 
 #[test]
@@ -226,6 +283,9 @@ fn read_only_disks_refuse_every_operation_without_changing_the_export() {
             size_bytes: MIB,
         },
         Operation::Delete {
+            partition_id: "synthetic-partition".into(),
+        },
+        Operation::DeleteProtected {
             partition_id: "synthetic-partition".into(),
         },
     ] {
