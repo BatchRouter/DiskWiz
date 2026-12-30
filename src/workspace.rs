@@ -806,7 +806,7 @@ mod tests {
                 label: "fixture",
                 receiver,
                 is_write: false,
-                task: Task::Inventory,
+                inventory: true,
             });
             if !lose_worker {
                 sender
