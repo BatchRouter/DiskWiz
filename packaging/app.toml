@@ -4,7 +4,7 @@ name = "DiskWiz"
 id = "com.batchrouter.DiskWiz"
 publisher = "BatchRouter <hello@batchrouter.com>"
 publisher-url = "https://batchrouter.com"
-git-libraries = ["BatchRouter/CoreWiz", "BatchRouter/DesignWiz"]
+git-libraries = ["BatchRouter/CoreWiz", "BatchRouter/DesignWiz", "BatchRouter/ContextWiz"]
 commands = ["dwz"]
 # Update public download links after publishing without changing the app build.
 website = ["docs/index.html"]
@@ -13,8 +13,8 @@ window = "diskwiz-desktop"
 archives = "diskwiz-{version}-{target}"
 summary = "See how disks are laid out and plan partitions"
 description = """
-DiskWiz shows the partitions of your disks and tries changes in a fresh
-disk image, in a window or a terminal. It never writes to a real disk."""
+Inspect drive layouts and disk images read-only. Plan and review changes
+from the desktop or create a new GPT image in a fresh file."""
 
 [linux]
 comment = "Inspect storage and plan partitions in disk images"

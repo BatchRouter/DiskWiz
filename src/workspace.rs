@@ -579,7 +579,10 @@ impl Region<'_> {
             (Selection::Reserved(_), _) if self.mapped => "Reserved",
             (Selection::Reserved(_), _) => "Unmapped",
             (_, Some(partition)) if !partition.name.trim().is_empty() => &partition.name,
-            (_, Some(partition)) => self.fallback_label.as_deref().unwrap_or(&partition.id),
+            (_, Some(partition)) => self
+                .fallback_label
+                .as_deref()
+                .unwrap_or_else(|| display_name(partition)),
             _ => "Partition",
         }
     }
@@ -609,6 +612,9 @@ pub(crate) fn bytes(size: u64) -> String {
 }
 
 pub(crate) fn display_name(partition: &Partition) -> &str {
+    if partition.name.trim().is_empty() && partition.id.starts_with("planned-") {
+        return "New partition";
+    }
     if partition.name.trim().is_empty() {
         &partition.id
     } else {
@@ -629,6 +635,12 @@ pub(crate) fn operation_label(drive: &Drive, operation: &Operation) -> String {
         ),
         Operation::Delete { partition_id } => {
             format!("Delete {}", operation_partition(drive, partition_id))
+        }
+        Operation::DeleteProtected { partition_id } => {
+            format!(
+                "Delete protected partition · {}",
+                operation_partition(drive, partition_id)
+            )
         }
         Operation::Resize {
             partition_id,
@@ -794,7 +806,7 @@ mod tests {
                 label: "fixture",
                 receiver,
                 is_write: false,
-                inventory: true,
+                task: Task::Inventory,
             });
             if !lose_worker {
                 sender

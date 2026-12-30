@@ -51,7 +51,7 @@ foreach ($disk in $disks) {
     $partitionRows = [System.Collections.Generic.List[object]]::new()
     if ($null -eq $disk.NumberOfPartitions -or [uint32]$disk.NumberOfPartitions -gt 0) {
         try {
-            $parts = @(Get-Partition -DiskNumber $disk.Number)
+            $parts = @(Get-Partition -Disk $disk)
             if ($null -eq $disk.NumberOfPartitions -or $parts.Count -ne $disk.NumberOfPartitions) {
                 $locked = $true
                 $kind = 'unknown'
@@ -88,16 +88,19 @@ foreach ($disk in $disks) {
                         continue
                     }
                 }
-                $reason = if ($type -eq 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b' -or $mbrType -eq 239) {
+                $blocked = $part.IsBoot -or $part.IsSystem -or $part.IsOffline -or $part.IsReadOnly -or $part.IsShadowCopy
+                $reason = if ($part.IsBoot) {
+                    'Windows is running from this partition.'
+                } elseif ($part.IsSystem) {
+                    'Windows uses this partition for startup.'
+                } elseif ($part.IsShadowCopy) {
+                    'Windows reports a shadow copy.'
+                } elseif ($type -eq 'c12a7328-f81f-11d2-ba4b-00a0c93ec93b' -or $mbrType -eq 239) {
                     'EFI system partition for computer startup.'
                 } elseif ($type -eq 'e3c9e316-0b5c-4db8-817d-f92df00215ae') {
                     'Windows reserves this partition for disk management.'
                 } elseif ($type -eq 'de94bba4-06d1-4d40-a16a-bfd50179d6ac' -or $mbrType -eq 39) {
                     'Windows recovery partition.'
-                } elseif ($part.IsBoot) {
-                    'Windows is running from this partition.'
-                } elseif ($part.IsSystem) {
-                    'Contains system startup files.'
                 } elseif ($part.IsActive -or $type -eq '21686148-6449-6e6f-744e-656564454649') {
                     'Marked for BIOS startup.'
                 } elseif ($type -eq 'ca7d7ccb-63ed-4c53-861c-1742536059cc') {
@@ -111,7 +114,7 @@ foreach ($disk in $disks) {
                 } elseif ($part.IsHidden) {
                     'Windows hides this partition.'
                 } elseif (!$safeDataType) {
-                    'DiskWiz cannot edit this partition type.'
+                    'This partition has a special or unrecognized type.'
                 } elseif ($points.Count -gt 0) {
                     "Mounted at $($points[0])."
                 } else {
@@ -120,6 +123,8 @@ foreach ($disk in $disks) {
                 }
                 $partitionRows.Add([ordered]@{
                     id = "$id-partition-$($part.PartitionNumber)"
+                    partition_token = Get-DiskWizPartitionToken $part
+                    write_blocked = [bool]$blocked
                     name = $label
                     start_bytes = [uint64]$part.Offset
                     size_bytes = [uint64]$part.Size
@@ -137,6 +142,9 @@ foreach ($disk in $disks) {
     }
     $diskRows.Add([ordered]@{
         id = $id
+        device_token = if (@($disks | Where-Object UniqueId -eq $disk.UniqueId).Count -eq 1) {
+            Get-DiskWizToken $disk
+        } else { $null }
         name = if ($disk.FriendlyName) { [string]$disk.FriendlyName } else { $id }
         model = if ($model) { $model } else { $null }
         media_type = $mediaType

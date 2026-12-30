@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::workspace::{DEFAULT_IMAGE_MIB, Drive, MIB, bytes, default_partition_size};
-use crate::{Disk, Operation};
+use crate::{Disk, Operation, Partition};
 use eframe::egui::{self, Context, Ui};
 use wiz_ui::settings::{SettingsPage, SettingsState, SettingsWindow, settings_card, settings_view};
 use wiz_ui::{Button, Dropdown, Icon, card, fonts};
@@ -9,6 +9,7 @@ use wiz_ui::{Button, Dropdown, Icon, card, fonts};
 use super::Desktop;
 
 mod geometry;
+mod review;
 #[cfg(test)]
 mod tests;
 
@@ -108,10 +109,10 @@ pub(super) enum Dialog {
         size: Size,
     },
     Delete {
-        id: String,
-        name: String,
-        size: u64,
+        partition: Box<Partition>,
+        acknowledged: bool,
     },
+    Review(Box<review::Review>),
     WriteImage(Box<ImageReview>),
     CloseDraft {
         key: String,
@@ -286,6 +287,13 @@ impl ImageReview {
 }
 
 impl Dialog {
+    pub(super) fn delete(partition: &Partition) -> Self {
+        Self::Delete {
+            partition: Box::new(partition.clone()),
+            acknowledged: false,
+        }
+    }
+
     pub(super) fn image(size_mib: u64) -> Self {
         Self::NewImage {
             capacity: Size::new(size_mib * MIB),
@@ -340,7 +348,8 @@ impl Dialog {
             Self::NewImage { .. } => "New disk image",
             Self::Create { .. } => "New partition",
             Self::Resize { .. } => "Resize partition boundary",
-            Self::Delete { .. } => "Queue partition deletion",
+            Self::Delete { .. } => "Delete partition?",
+            Self::Review(_) => "Review drive changes",
             Self::WriteImage(_) => "Review disk image",
             Self::CloseDraft { .. } => "Close image draft?",
             Self::Recovery { .. } => "Restore saved drafts?",
@@ -354,6 +363,7 @@ impl Dialog {
             Self::Create { .. } => (Icon::Plus, "Queue creation"),
             Self::Resize { .. } => (Icon::Edit, "Queue resize"),
             Self::Delete { .. } => (Icon::Trash, "Queue deletion"),
+            Self::Review(_) => (Icon::Check, "Done"),
             Self::WriteImage(_) => (Icon::Drive, "Write new image"),
             Self::CloseDraft { .. } => (Icon::Close, "Close draft"),
             Self::Recovery { .. } => (Icon::Recovery, "Restore"),
@@ -363,6 +373,11 @@ impl Dialog {
 
     fn ready(&self, drive: Option<&Drive>) -> bool {
         match self {
+            Self::Review(review) => review.ready(drive),
+            Self::Delete {
+                partition,
+                acknowledged,
+            } => review::deletion(drive, partition, *acknowledged).is_ok(),
             Self::NewImage { capacity } => capacity.image_capacity().is_ok(),
             Self::Create { size, extent, .. } => size.partition_bytes(drive, *extent).is_ok(),
             Self::Resize {
@@ -384,7 +399,12 @@ impl Dialog {
                 Self::Create { .. } | Self::Resize { .. } | Self::Delete { .. }
             )
         {
-            let target = format!("{} · {} plan", drive.label(), drive.plan.disk().table);
+            let target = format!(
+                "{} · {} · {}",
+                drive.label(),
+                drive.key,
+                drive.plan.disk().table
+            );
             ui.add(egui::Label::new(fonts::heading(ui.ctx(), target)).wrap());
         }
         match self {
@@ -409,13 +429,15 @@ impl Dialog {
                 extent,
                 size,
             } => {
-                ui.add(
-                    wiz_ui::text_edit(ui, name)
-                        .hint_text("Partition name (optional)")
-                        .desired_width(f32::INFINITY),
-                );
+                if drive.is_some_and(|drive| drive.plan.is_image()) {
+                    ui.add(
+                        wiz_ui::text_edit(ui, name)
+                            .hint_text("Partition name (optional)")
+                            .desired_width(f32::INFINITY),
+                    );
+                }
                 size.partition_editor(ui, drive, *start, *extent, None);
-                ui.weak("Plan only. No filesystem will be created.");
+                ui.weak("Preview a new partition in the layout. The drive stays unchanged.");
             }
             Self::Resize {
                 name,
@@ -435,21 +457,16 @@ impl Dialog {
                         *maximum,
                         Some(*old_size),
                     );
-                    ui.weak("Plan only. Filesystems and data stay untouched.");
+                    ui.weak("This changes the planned size only.");
                 } else {
                     ui.label("Partition unavailable. Cancel and select a partition again.");
                 }
             }
-            Self::Delete { name, size, .. } => {
-                ui.add(
-                    egui::Label::new(format!(
-                        "Remove {name} ({}) from the planned layout?",
-                        bytes(*size)
-                    ))
-                    .wrap(),
-                );
-                ui.weak("The space becomes unallocated in this plan. No data is erased. You can undo this change.");
-            }
+            Self::Delete {
+                partition,
+                acknowledged,
+            } => review::show_delete(ui, drive, partition, acknowledged),
+            Self::Review(review) => review.show(ui),
             Self::WriteImage(review) => review.show(ui),
             Self::CloseDraft { label, .. } => {
                 ui.add(egui::Label::new(fonts::heading(ui.ctx(), label.as_str())).wrap());
@@ -458,8 +475,10 @@ impl Dialog {
             }
             Self::Recovery { summary } => {
                 ui.label(fonts::heading(ui.ctx(), summary.as_str()));
-                ui.label("Restore drafts for review. Plans for missing or changed drives stay saved. No image is written and physical drives stay unchanged.");
-                ui.label("Check the drive identity. Removable drives can share a layout, and DiskWiz doesn’t compare serial numbers.");
+                ui.label("Restore drafts for review. Changes for missing or changed drives stay saved. Nothing is written to the selected drive or image.");
+                ui.label(
+                    "Review the restored plan before exporting it. Physical drives stay read-only.",
+                );
                 ui.label(fonts::heading(
                     ui.ctx(),
                     "Later keeps these drafts and pauses autosave for this session.",
@@ -467,7 +486,7 @@ impl Dialog {
             }
             Self::DiscardRecovery { summary } => {
                 ui.label(fonts::heading(ui.ctx(), summary.as_str()));
-                ui.label("This permanently removes all saved drafts, including plans for disconnected drives. Existing image files and physical drives stay unchanged.");
+                ui.label("This permanently removes all saved drafts, including changes for disconnected drives. Existing image files and physical drives stay unchanged.");
                 ui.label(fonts::heading(
                     ui.ctx(),
                     "Later keeps these drafts and pauses autosave for this session.",
@@ -508,9 +527,15 @@ impl Dialog {
                     size_bytes,
                 })
             }
-            Self::Delete { id, .. } => app.workspace.stage(Operation::Delete {
-                partition_id: id.clone(),
-            }),
+            Self::Delete {
+                partition,
+                acknowledged,
+            } => app.workspace.stage(review::deletion(
+                app.workspace.current(),
+                partition,
+                *acknowledged,
+            )?),
+            Self::Review(_) => Ok(()),
             Self::WriteImage(review) => {
                 if app.workspace.job.is_some() {
                     return Err("Wait for the current task to finish.".into());
@@ -557,7 +582,13 @@ impl Desktop {
         let mut question = wiz_ui::Dialog::new(title, "")
             .width(500.0)
             .yes(label)
-            .no(if recovery { "Later" } else { "Cancel" })
+            .no(if recovery {
+                "Later"
+            } else if matches!(dialog, Dialog::Review(_)) {
+                "Back"
+            } else {
+                "Cancel"
+            })
             .icon(icon)
             .ready(dialog.ready(drive))
             .error(error.as_deref());

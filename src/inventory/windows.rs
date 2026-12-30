@@ -13,19 +13,24 @@ fn run_script(script: &str) -> Result<Inventory, DiskWizError> {
     use std::process::Command;
 
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    let executable = std::env::var_os("SystemRoot").map_or_else(
-        || PathBuf::from("powershell.exe"),
-        |root| PathBuf::from(root).join("System32/WindowsPowerShell/v1.0/powershell.exe"),
-    );
+    let system = std::env::var_os("SystemRoot")
+        .map(PathBuf::from)
+        .filter(|root| root.is_absolute())
+        .ok_or_else(|| DiskWizError::new("Cannot locate Windows PowerShell."))?
+        .join("System32");
+    let home = system.join("WindowsPowerShell/v1.0");
+    let script = format!("{}\n{script}", include_str!("token.ps1"));
     let output = super::run(
-        Command::new(executable)
+        Command::new(home.join("powershell.exe"))
+            .current_dir(system)
+            .env("PSModulePath", home.join("Modules"))
             .creation_flags(CREATE_NO_WINDOW)
             .args([
                 "-NoLogo",
                 "-NoProfile",
                 "-NonInteractive",
                 "-Command",
-                script,
+                &script,
             ]),
         "Windows Storage inventory",
     )
@@ -208,7 +213,7 @@ function Get-Partition {
 function Get-Disk {
     foreach ($n in 1..4) {
         [pscustomobject]@{
-            Number=$n; UniqueId="private-$n"; FriendlyName="Label $n"; Model=" Model $n "
+            Number=$n; UniqueId="private-$n"; Path="private-path-$n"; FriendlyName="Label $n"; Model=" Model $n "
             PartitionStyle='GPT'; Size=16777216; LogicalSectorSize=512; BusType='USB'
             NumberOfPartitions=if ($n -eq 1) { 2 } elseif ($n -eq 2) { 3 } else { 0 }
         }
@@ -223,6 +228,8 @@ function Get-PhysicalDisk {
     }
 }
 function Get-Partition {
+    param($Disk)
+    if (!$Disk.Path) { throw 'Expected the original CIM disk' }
     foreach ($n in 1..2) {
         [pscustomobject]@{
             PartitionNumber=$n; Type='Basic'; GptType='ebd0a0a2-b9e5-4433-87c0-68b6b72699c7'
@@ -237,6 +244,16 @@ function Get-CimInstance {
 "#, include_str!("windows_inventory.ps1"))).unwrap();
         let disk = &report.disks[0];
         assert_eq!(disk.name, "Label 1");
+        assert_eq!(disk.device_token.as_ref().unwrap().len(), 64);
+        assert_ne!(disk.device_token, report.disks[1].device_token);
+        assert_eq!(
+            disk.partitions[0].partition_token.as_ref().unwrap().len(),
+            64
+        );
+        assert_ne!(
+            disk.partitions[0].partition_token,
+            disk.partitions[1].partition_token
+        );
         assert_eq!(disk.model.as_deref(), Some("Model 1"));
         assert_eq!(disk.bus.as_deref(), Some("USB"));
         assert_eq!(disk.media_type.as_deref(), Some("HDD"));
