@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn drive_menu(ui: &mut Ui, drive: &Drive) {
+pub(super) fn drive_menu(ui: &mut Ui, drive: &Drive, sample: bool) {
     contextwiz::menu(ui, |ui| {
         let disk = drive.plan.disk();
         ui.add(egui::Label::new(RichText::new(&disk.id).strong()).truncate())
@@ -9,9 +9,15 @@ pub(super) fn drive_menu(ui: &mut Ui, drive: &Drive) {
             ui.ctx().copy_text(disk.id.clone());
         }
         contextwiz::separator(ui);
-        if contextwiz::button(ui, "Open BootWiz", "", bootwiz::available())
+        // A sample must never probe the host or start the real USB writer.
+        let reason = if sample {
+            "Close the sample and open DiskWiz normally to use BootWiz."
+        } else {
+            "Open BootWiz separately. This window couldn’t verify standard Windows permissions."
+        };
+        if contextwiz::button(ui, "Open BootWiz", "", !sample && bootwiz::available())
             .on_hover_text("Open the separate BootWiz app to create a bootable USB drive")
-            .on_disabled_hover_text("Open BootWiz separately. This window couldn’t verify standard Windows permissions.")
+            .on_disabled_hover_text(reason)
             .clicked()
         {
             ui.close();
